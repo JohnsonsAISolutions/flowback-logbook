@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flowback Logbook</title>
+<meta name="claude:search" content="Flowback Logbook is an offline well-test logger for phones. You enter time, choke, pressures, accumulated gas and water for up to five wells, and it builds a sheet with gas rate per well and exports Excel workbooks. It looks like a simple mobile app with Entry, Sheet and Options tabs.">
+<meta name="theme-color" content="#0b6e4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Flowback">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --ink:#1b1f24; --muted:#5f6b7a; --line:#d5dae1; --field:#ffffff;
+    --accent:#0b6e4f; --accent-ink:#ffffff; --head:#e8ecf1; --gas:#fff6db; --gas-head:#f7e6a8;
+    --grid:#c9d0d9; --grid-out:#b9c1cc; --sel:#dff1ea; --danger:#b42318; --danger-bg:#fdecea; --toast:#1b1f24;
+    --z:1; --sfs:13px; --spad:7px;
+  }
+  :root[data-theme="dark"]{
+    --bg:#101317; --card:#1a1f26; --ink:#e7ebf0; --muted:#98a3b1; --line:#323a45; --field:#12161b;
+    --head:#252c35; --gas:#3a3216; --gas-head:#4d421a; --grid:#38414c; --grid-out:#454f5b;
+    --sel:#1f3d33; --danger:#ff8a80; --danger-bg:#3b1d1b; --toast:#e7ebf0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  body{zoom:var(--z)}
+  header{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink)}
+  header{padding-top:env(safe-area-inset-top)}
+  header h1{margin:0;padding:14px 16px 6px;font-size:18px;font-weight:600;letter-spacing:.2px}
+  .tabs{display:flex}
+  .tabs button{flex:1;background:none;border:0;color:var(--accent-ink);opacity:.7;font-size:15px;font-weight:600;
+    padding:12px 0 11px;border-bottom:3px solid transparent;letter-spacing:.5px}
+  .tabs button.on{opacity:1;border-bottom-color:var(--accent-ink)}
+  main{padding:14px calc(14px + env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+  .view{display:none}.view.on{display:block}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .field{display:grid;grid-template-columns:92px 1fr;align-items:center;gap:10px;margin-bottom:10px}
+  .field label{font-weight:700;font-size:15px;letter-spacing:.5px}
+  input{color:var(--ink);background:var(--field);color-scheme:light}
+  :root[data-theme="dark"] input{color-scheme:dark}
+  .field input{width:100%;font-size:18px;padding:11px 12px;border:1px solid var(--line);border-radius:8px;font-variant-numeric:tabular-nums}
+  .field input:focus,.modal input:focus,.wn input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+  .field input.carried{border-style:dashed}
+  .timerow{display:grid;grid-template-columns:1fr auto auto;gap:8px}
+  .timerow #d{grid-column:1 / span 3}
+  .timerow .btn{padding:12px 10px;font-size:15px}
+  .timerow input{min-width:0;font-size:16px;padding:11px 8px}
+  .btn{border:0;border-radius:8px;font-size:16px;font-weight:600;padding:12px 14px;background:var(--head);color:var(--ink)}
+  .btn:disabled{opacity:.4}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);width:100%;font-size:18px;padding:15px;margin-top:6px}
+  .btn.danger{background:var(--danger-bg);color:var(--danger)}
+  .hint{color:var(--muted);font-size:13px;margin:10px 2px 0}
+  .preview{margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--gas);font-size:14px;display:none}
+  .preview.warn{outline:2px solid var(--danger)}
+  .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--toast);color:var(--bg);
+    padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90%;text-align:center}
+  .toast.show{opacity:1}
+  .sheetbar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+  .sheetbar{display:grid;grid-template-columns:1fr 1fr}
+  .sheetbar .btn{font-size:14px;padding:10px}
+  .wrap{overflow:auto;border:1px solid var(--grid-out);border-radius:6px;background:var(--card);max-height:calc(100vh / var(--z) - 260px)}
+  table{border-collapse:collapse;font-size:var(--sfs);font-variant-numeric:tabular-nums;min-width:100%}
+  th,td{border:1px solid var(--grid);padding:var(--spad) 7px;white-space:nowrap;text-align:right}
+  thead th{position:sticky;top:0;background:var(--head);font-weight:700;text-align:center;z-index:2}
+  th.rn,td.rn{background:var(--head);color:var(--muted);text-align:center;font-weight:600;position:sticky;left:0;z-index:1}
+  thead th.rn{z-index:3}
+  td.gas,th.gas{background:var(--gas);font-weight:700}
+  thead th.gas{background:var(--gas-head)}
+  td.l{text-align:left}
+  td.neg{color:var(--danger)}
+  tr.sel td{background:var(--sel)}
+  .empty{padding:30px 16px;text-align:center;color:var(--muted)}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
+  .modal.on{display:flex}
+  .modal .card{width:100%;max-width:380px}
+  .modal h2{margin:0 0 10px;font-size:17px}
+  .modal .row{display:flex;gap:8px;margin-top:14px}
+  .modal .row .btn{flex:1;width:auto;margin:0;font-size:16px;padding:12px}
+  .modal input{width:100%;font-size:18px;padding:11px 12px;border:1px solid var(--line);border-radius:8px}
+  .wells{display:flex;gap:6px;margin-bottom:12px}
+  .wells button{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);
+    border-radius:8px;padding:10px 4px;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wells button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .wellhead{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px}
+  .wellhead b{font-size:16px}
+  .link{background:none;border:0;color:var(--accent);font-weight:600;font-size:14px;padding:4px}
+  :root[data-theme="dark"] .link{filter:brightness(1.7)}
+  /* options */
+  .opt h3{margin:20px 2px 8px;font-size:13px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+  .opt h3:first-child{margin-top:0}
+  .opt .card{padding:4px 14px}
+  .orow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .orow:last-child{border-bottom:0}
+  .orow.stack{display:block}
+  .orow .lbl{font-weight:600;font-size:15px}
+  .orow .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:8px}
+  .seg button{flex:1;border:0;background:var(--card);color:var(--ink);padding:10px 4px;font-size:14px;font-weight:600;border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:0}
+  .seg button.on{background:var(--accent);color:var(--accent-ink)}
+  .swatches{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+  .swatches button{width:40px;height:40px;border-radius:50%;border:3px solid var(--card);box-shadow:0 0 0 1px var(--line)}
+  .swatches button.on{box-shadow:0 0 0 3px var(--ink)}
+  .swatches button.wheel{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);position:relative}
+  .swatches button.wheel:after{content:"+";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:20px;text-shadow:0 0 3px #000}
+  .cp{display:flex;flex-direction:column;align-items:center;gap:12px}
+  .cp canvas{width:230px;height:230px;border-radius:50%;touch-action:none}
+  .cp .wheelbox{position:relative;width:230px;height:230px}
+  .cp .mark{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000,0 1px 4px rgba(0,0,0,.5);pointer-events:none}
+  .cp input[type=range]{width:100%;height:30px;accent-color:var(--ink)}
+  .cp .bright{width:100%;height:14px;border-radius:7px;margin-bottom:-6px}
+  .cp .hexrow{display:grid;grid-template-columns:48px 1fr;gap:10px;width:100%;align-items:center}
+  .cp .sw{width:48px;height:48px;border-radius:10px;border:1px solid var(--line)}
+  .cp .hexrow input{font-family:ui-monospace,monospace;text-transform:uppercase}
+  .cp .lbl2{align-self:flex-start;font-size:13px;color:var(--muted);font-weight:600}
+  .chk{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:15px}
+  .chk input{width:20px;height:20px;accent-color:var(--accent)}
+  .switch{position:relative;width:50px;height:30px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .switch span{position:absolute;inset:0;background:var(--line);border-radius:15px;transition:.15s}
+  .switch span:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+  .switch input:checked+span{background:var(--accent)}
+  .switch input:checked+span:before{transform:translateX(20px)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .chips label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:18px;padding:7px 12px;font-weight:600;font-size:14px}
+  .chips input{width:18px;height:18px;accent-color:var(--accent)}
+  .wn{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:center;margin-top:8px}
+  .wn input{font-size:18px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;width:100%}
+  .wn span{color:var(--muted);font-weight:700;text-align:center}
+  .obtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0}
+  .obtns .btn{font-size:14px;padding:12px 8px}
+  .obtns .full{grid-column:1 / span 2}
+  .logbar{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px}
+  .logitem{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+  .logitem.del{border-left-color:var(--danger)}
+  .logitem .when{font-size:12.5px;color:var(--muted)}
+  .logitem .what{font-weight:700;margin:2px 0 4px}
+  .logitem .ch{font-size:14px;font-variant-numeric:tabular-nums}
+  .logitem .ch b{display:inline-block;min-width:62px}
+  .logitem .old{color:var(--danger);text-decoration:line-through}
+  .ios input[type=date],.ios input[type=time]{-webkit-appearance:none;appearance:none;min-height:48px;display:block;text-align:left}
+  .ios input::-webkit-date-and-time-value{text-align:left}
+  .install{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:15px;line-height:1.45;display:none}
+  .install.on{display:block}
+  .install b{display:block;margin-bottom:2px}
+  .install .row{display:flex;justify-content:flex-end;margin-top:6px}
+  .ver{text-align:center;color:var(--muted);font-size:12px;margin-top:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Flowback Logbook</h1>
+  <div class="tabs">
+    <button id="tab-entry" class="on" onclick="show('entry')">ENTRY</button>
+    <button id="tab-sheet" onclick="show('sheet')">SHEET</button>
+    <button id="tab-options" onclick="show('options')">OPTIONS</button>
+  </div>
+</header>
+
+<main>
+  <div class="install" id="install"><b>Install Flowback Logbook</b><span id="installTxt"></span><div class="row"><button class="link" type="button" onclick="hideInstall()">Got it</button></div></div>
+  <section id="entry" class="view on">
+    <div class="wells" id="wellsEntry"></div>
+    <div class="wellhead"><span>Logging for <b id="wellName"></b></span><button class="link" type="button" onclick="renameWell()">Rename well</button></div>
+    <form id="f" class="card" autocomplete="off" onsubmit="submitEntry(event)">
+      <input type="hidden" id="editId">
+      <div class="field"><label for="t">TIME</label>
+        <div class="timerow">
+          <input id="d" type="date" required onchange="previewRate()">
+          <input id="t" type="time" required onchange="previewRate()">
+          <button type="button" class="btn" onclick="addHour()">+1 HR</button>
+          <button type="button" class="btn" onclick="setNow()">Now</button>
+        </div>
+      </div>
+      <div class="field"><label for="chk">CHK</label><input id="chk" inputmode="decimal"></div>
+      <div class="field"><label for="wht">WHT</label><input id="wht" inputmode="decimal"></div>
+      <div class="field"><label for="int">INT</label><input id="int" inputmode="decimal"></div>
+      <div class="field"><label for="static">STATIC</label><input id="static" inputmode="decimal"></div>
+      <div class="field"><label for="spt">SPT</label><input id="spt" inputmode="decimal"></div>
+      <div class="field"><label for="accum">ACCUM</label><input id="accum" inputmode="decimal" required oninput="previewRate()"></div>
+      <div class="field"><label for="water">WATER</label><input id="water" inputmode="decimal"></div>
+      <div id="preview" class="preview"></div>
+      <button class="btn primary" id="submitBtn" type="submit">SUBMIT</button>
+      <button class="btn" id="cancelEdit" type="button" style="width:100%;margin-top:8px;display:none" onclick="resetForm()">Cancel edit</button>
+      <p class="hint" id="carryHint"></p>
+    </form>
+  </section>
+
+  <section id="sheet" class="view">
+    <div class="wells" id="wellsSheet"></div>
+    <div class="sheetbar">
+      <button class="btn" onclick="updateExcel()">Update Excel file</button>
+      <button class="btn" onclick="exportXlsx(false)">Export this well</button>
+      <button class="btn" id="editBtn" onclick="editSelected()" disabled>Edit row</button>
+      <button class="btn danger" id="delBtn" onclick="askDelete()" disabled>Delete row</button>
+    </div>
+    <div class="logbar"><span class="hint" style="margin:0">Tap a row to edit or delete it.</span><button class="link" type="button" onclick="openLog()" id="logBtn">Change log</button></div>
+    <div class="wrap"><table id="tbl"></table></div>
+    <p class="hint">Gas rate (MCF/D) = (ACCUM − prior ACCUM) ÷ hours between readings × 24.</p>
+  </section>
+
+  <section id="log" class="view">
+    <div class="logbar"><button class="btn" type="button" onclick="show('sheet')">&larr; Back to sheet</button><b>Change log</b></div>
+    <div class="seg" id="logScope" style="margin:0 0 12px"></div>
+    <div id="logList"></div>
+  </section>
+
+  <section id="options" class="view opt">
+    <h3>Appearance</h3>
+    <div class="card">
+      <div class="orow stack"><div class="lbl">Theme</div><div class="seg" data-opt="theme"></div></div>
+      <div class="orow stack"><div class="lbl">Accent color</div><div class="sub" id="accentHex"></div><div class="swatches" id="swatches"></div></div>
+      <div class="orow stack"><div class="lbl">Text and button size</div><div class="sub">Bigger is easier with gloves on.</div><div class="seg" data-opt="zoom"></div></div>
+      <div class="orow stack"><div class="lbl">Sheet text size</div><div class="seg" data-opt="sheetSize"></div></div>
+      <div class="orow stack"><div class="lbl">Sheet row spacing</div><div class="seg" data-opt="density"></div></div>
+    </div>
+
+    <h3>Readings</h3>
+    <div class="card">
+      <div class="orow stack"><div class="lbl">Carry over from last reading</div><div class="sub">These boxes fill in from the well's last reading so you only change what moved.</div><div class="chips" id="carry"></div></div>
+      <div class="orow stack"><div class="lbl">Gas rate decimals</div><div class="seg" data-opt="decimals"></div></div>
+      <div class="orow stack"><div class="lbl">Time format on sheet</div><div class="seg" data-opt="timeFmt"></div></div>
+      <div class="orow stack"><div class="lbl">Date format</div><div class="seg" data-opt="dateFmt"></div></div>
+      <div class="orow"><div><div class="lbl">Newest reading on top</div><div class="sub">Sheet order only. Gas rates don't change.</div></div><label class="switch"><input type="checkbox" data-bool="newestFirst"><span></span></label></div>
+      <div class="orow"><div><div class="lbl">Warn if ACCUM drops</div><div class="sub">Asks before saving a reading lower than the last one.</div></div><label class="switch"><input type="checkbox" data-bool="warnDrop"><span></span></label></div>
+    </div>
+
+    <h3>Wells</h3>
+    <div class="card"><div class="orow stack"><div class="lbl">Well names</div><div id="wellNames"></div></div></div>
+
+    <h3>Phone</h3>
+    <div class="card">
+      <div class="orow"><div><div class="lbl">Keep screen on</div><div class="sub" id="keepSub">Screen stays awake while the app is open.</div></div><label class="switch"><input type="checkbox" data-bool="keepOn"><span></span></label></div>
+    </div>
+
+    <h3>Data</h3>
+    <div class="card">
+      <div class="obtns">
+        <button class="btn full" onclick="updateExcel()">Update Excel file</button>
+        <div class="full hint" id="linkedInfo" style="margin:-2px 2px 2px"></div>
+        <button class="btn" onclick="exportXlsx(true)">New Excel file</button>
+        <button class="btn" id="otherBtn" onclick="linkOther()">Use a different file</button>
+        <button class="btn" onclick="backup()">Back up data</button>
+        <button class="btn" onclick="$('restoreFile').click()">Restore backup</button>
+        <button class="btn danger full" onclick="askClear()">Delete all readings</button>
+      </div>
+      <input type="file" id="restoreFile" accept=".json,application/json,text/plain,*/*" style="display:none" onchange="restore(this)">
+      <p class="hint" id="dataHint" style="margin:0 0 12px">"Update Excel file" rewrites your linked workbook with every reading for all wells, one tab per well, so it always matches the app. Changes you typed into that file in Excel get replaced. "New Excel file" asks what to name it. Files save to your phone's Downloads folder. A backup holds every well, reading and setting, so you can move to a new phone.</p>
+    </div>
+    <div class="card" style="margin-top:12px;padding:12px 14px"><button class="btn" style="width:100%" onclick="resetSettings()">Reset settings to default</button></div>
+    <div class="ver">Flowback Logbook 1.7</div>
+  </section>
+</main>
+
+<div class="modal" id="modal"><div class="card">
+  <h2 id="mTitle"></h2><div id="mBody"></div>
+  <div class="row"><button class="btn" onclick="closeModal()">Cancel</button>
+  <button class="btn danger" id="mOk">OK</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const IS_APK = !!window.Android;
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const STANDALONE = !!navigator.standalone || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+if(IS_IOS) document.documentElement.classList.add('ios');
+const pad = n => String(n).padStart(2,'0');
+const LASTX = 'prodlog.lastxlsx.v1', LOGKEY = 'prodlog.changelog.v1', LTKEY = 'prodlog.lasttime.v1', KEY = 'prodlog.rows.v1', WKEY = 'prodlog.wells.v1', CURKEY = 'prodlog.curwell.v1', SKEY = 'prodlog.settings.v1';
+const COLS = ['chk','wht','int','static','spt','accum','water'];
+const PRE = COLS.slice(0,6); // columns before GAS RATE; WATER comes after it
+const LABELS = {chk:'CHK',wht:'WHT',int:'INT',static:'STATIC',spt:'SPT',accum:'ACCUM',water:'WATER'};
+const DEFAULT_WELLS = ['Well 1','Well 2','Well 3','Well 4','Well 5'];
+const DEFAULTS = {theme:'system', accent:'#0b6e4f', zoom:1, sheetSize:13, density:7, decimals:1,
+  timeFmt:'24', dateFmt:'mdy', fileName:'Flowback log', fileDate:true, newestFirst:false, warnDrop:true, keepOn:false, carry:['chk']};
+const ACCENTS = ['#0b6e4f','#1d4ed8','#0e7490','#c2410c','#b91c1c','#7e22ce','#a16207','#334155'];
+const SEGS = {
+  theme:[['light','Light'],['dark','Dark'],['system','Match phone']],
+  zoom:[[0.9,'Small'],[1,'Normal'],[1.15,'Large'],[1.3,'X-Large']],
+  sheetSize:[[11,'Small'],[13,'Normal'],[15,'Large'],[17,'X-Large']],
+  density:[[4,'Compact'],[7,'Normal'],[11,'Roomy']],
+  decimals:[[0,'0'],[1,'0.0'],[2,'0.00']],
+  timeFmt:[['24','24 hour'],['12','12 hour']],
+  dateFmt:[['mdy','MM/DD/YYYY'],['dmy','DD/MM/YYYY'],['ymd','YYYY-MM-DD']]
+};
+const STRING_OPTS = ['theme','timeFmt','dateFmt'];
+
+function readJSON(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }
+let rows = readJSON(KEY) || [];
+rows.forEach(r=>{ if(!r.well) r.well = 1; });
+let wellNames = (w=>Array.isArray(w)&&w.length===5 ? w : DEFAULT_WELLS.slice())(readJSON(WKEY));
+let S = Object.assign({}, DEFAULTS, readJSON(SKEY) || {});
+let well = Number(localStorage.getItem(CURKEY)) || 1;
+let selected = null;
+let changeLog = readJSON(LOGKEY) || [];
+let logAll = false;
+function saveLog(){ localStorage.setItem(LOGKEY, JSON.stringify(changeLog)); }
+function addLog(action, w, reading, changes){
+  changeLog.push({at:new Date().toISOString(), well:w, action, reading, changes:changes||[]}); saveLog();
+}
+const FIELD_LABELS = Object.assign({date:'DATE', time:'TIME'}, LABELS);
+function readingLabel(r){ return r ? fmtDate(r.date)+' '+fmtTime(r.time) : ''; }
+function whenLabel(iso){ const d=new Date(iso); return fmtDate(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()))+' '+fmtTime(pad(d.getHours())+':'+pad(d.getMinutes())); }
+function showVal(f,v){ if(v===''||v==null) return '(blank)'; return f==='date' ? fmtDate(v) : f==='time' ? fmtTime(v) : v; }
+const ACTION_TEXT = {edit:'Edited reading', delete:'Deleted reading', clear:'Deleted all readings', restore:'Restored backup'};
+function openLog(){ show('log'); }
+function renderLog(){
+  $('logScope').innerHTML = [[false, esc(wellNames[well-1])],[true,'All wells']].map(([v,l])=>'<button type="button" class="'+(logAll===v?'on':'')+'" onclick="logAll='+v+';renderLog()">'+l+'</button>').join('');
+  const list = changeLog.filter(e=> logAll || e.well===well || e.well===0).slice().reverse();
+  if(!list.length){ $('logList').innerHTML = '<div class="card empty">No changes yet. Edits and deletes on the sheet show up here.</div>'; return; }
+  $('logList').innerHTML = list.map(e=>{
+    const wn = e.well ? wellNames[e.well-1] : 'All wells';
+    return '<div class="logitem'+(e.action==='edit'?'':' del')+'"><div class="when">'+esc(whenLabel(e.at))+(logAll||!e.well?' · '+esc(wn):'')+'</div>'
+      + '<div class="what">'+ACTION_TEXT[e.action]+(e.reading?' '+esc(e.reading):'')+'</div>'
+      + e.changes.map(([f,o,n])=> e.action==='edit'
+          ? '<div class="ch"><b>'+FIELD_LABELS[f]+'</b> <span class="old">'+esc(showVal(f,o))+'</span> &rarr; '+esc(showVal(f,n))+'</div>'
+          : '<div class="ch"><b>'+FIELD_LABELS[f]+'</b> '+esc(showVal(f,o))+'</div>').join('')
+      + '</div>';
+  }).join('');
+}
+
+function save(){ localStorage.setItem(KEY, JSON.stringify(rows)); }
+function saveSettings(){ localStorage.setItem(SKEY, JSON.stringify(S)); }
+function saveWells(){ localStorage.setItem(WKEY, JSON.stringify(wellNames)); }
+const wellRows = w => rows.filter(r=>r.well===(w||well));
+
+/* ---------- settings ---------- */
+const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+function applySettings(){
+  const root = document.documentElement;
+  const sysDark = (window.Android && Android.isNight) ? Android.isNight() : (!!darkMQ && darkMQ.matches);
+  const dark = S.theme==='dark' || (S.theme==='system' && sysDark);
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.style.setProperty('--accent', S.accent);
+  root.style.setProperty('--accent-ink', inkFor(S.accent));
+  root.style.setProperty('--z', S.zoom);
+  root.style.setProperty('--sfs', S.sheetSize+'px');
+  root.style.setProperty('--spad', S.density+'px');
+  if(window.Android && Android.setKeepScreenOn) Android.setKeepScreenOn(!!S.keepOn);
+  if(window.Android && Android.setBarColors) Android.setBarColors(S.accent, dark ? '#101317' : '#f4f5f7', dark);
+  const tc = document.querySelector('meta[name=theme-color]'); if(tc) tc.setAttribute('content', S.accent);
+  if(!IS_APK) wake();
+}
+// Web: keep the screen awake with the Wake Lock API while the app is showing
+let wakeLock = null;
+async function wake(){
+  try{
+    if(!('wakeLock' in navigator)) return;
+    if(S.keepOn && document.visibilityState==='visible'){
+      if(!wakeLock){ wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', ()=>{ wakeLock = null; }); }
+    } else if(wakeLock){ const w = wakeLock; wakeLock = null; await w.release(); }
+  }catch(e){ wakeLock = null; }
+}
+document.addEventListener('visibilitychange', ()=>{ if(!IS_APK) wake(); });
+if(darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', ()=>{ if(S.theme==='system') applySettings(); });
+
+/* ---------- color helpers ---------- */
+function hexToRgb(h){ h=h.replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16); return [n>>16&255,n>>8&255,n&255]; }
+function rgbToHex(r,g,b){ return '#'+[r,g,b].map(v=>Math.round(v).toString(16).padStart(2,'0')).join(''); }
+function lum(hex){ return hexToRgb(hex).map(v=>{ v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); }).reduce((a,v,i)=>a+v*[0.2126,0.7152,0.0722][i],0); }
+function inkFor(hex){ return lum(hex) > 0.3 ? '#111111' : '#ffffff'; }
+function hsvToRgb(h,s,v){ const f=n=>{ const k=(n+h/60)%6; return v-v*s*Math.max(0,Math.min(k,4-k,1)); }; return [f(5)*255,f(3)*255,f(1)*255]; }
+function rgbToHsv(r,g,b){ r/=255; g/=255; b/=255; const mx=Math.max(r,g,b), mn=Math.min(r,g,b), d=mx-mn; let h=0;
+  if(d){ h = mx===r ? ((g-b)/d)%6 : mx===g ? (b-r)/d+2 : (r-g)/d+4; h*=60; if(h<0) h+=360; }
+  return [h, mx ? d/mx : 0, mx]; }
+const isHex = v => /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v).trim());
+function normHex(v){ v=String(v).trim().replace('#',''); if(v.length===3) v=v.split('').map(c=>c+c).join(''); return '#'+v.toLowerCase(); }
+
+/* ---------- color wheel ---------- */
+let cpH=0, cpS=0, cpV=1;
+function openPicker(){
+  [cpH,cpS,cpV] = rgbToHsv(...hexToRgb(S.accent));
+  $('mTitle').textContent = 'Custom color';
+  $('mBody').innerHTML = '<div class="cp"><div class="wheelbox"><canvas id="cpWheel" width="460" height="460"></canvas><div class="mark" id="cpMark"></div></div>'
+    + '<div class="lbl2">Brightness</div><div class="bright" id="cpBright"></div><input type="range" id="cpV" min="10" max="100">'
+    + '<div class="hexrow"><div class="sw" id="cpSw"></div><input id="cpHex" maxlength="7" placeholder="#0B6E4F" autocapitalize="characters" spellcheck="false"></div></div>';
+  setOk('Use color', false, ()=>{ const v=$('cpHex').value; if(!isHex(v)){ toast('Enter a hex code like #1D4ED8'); return; } setAccent(normHex(v)); closeModal(); });
+  $('modal').classList.add('on');
+  drawWheel(); cpUpdate(true);
+  const cv = $('cpWheel');
+  const pickAt = e=>{ const r=cv.getBoundingClientRect(), z=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z'))||1;
+    const x=(e.clientX/z - r.left) - r.width/2, y=(e.clientY/z - r.top) - r.height/2, R=r.width/2;
+    cpH = (Math.atan2(y,x)*180/Math.PI+360)%360; cpS = Math.min(1, Math.hypot(x,y)/R); cpUpdate(true); };
+  cv.onpointerdown = e=>{ cv.setPointerCapture(e.pointerId); pickAt(e); };
+  cv.onpointermove = e=>{ if(e.buttons || e.pointerType==='touch') pickAt(e); };
+  $('cpV').oninput = ()=>{ cpV = $('cpV').value/100; drawWheel(); cpUpdate(true); };
+  $('cpHex').oninput = ()=>{ const v=$('cpHex').value; if(isHex(v) && v.replace('#','').length===6){ [cpH,cpS,cpV]=rgbToHsv(...hexToRgb(normHex(v))); drawWheel(); cpUpdate(false); } };
+}
+function drawWheel(){
+  const cv=$('cpWheel'), ctx=cv.getContext('2d'), W=cv.width, R=W/2, img=ctx.createImageData(W,W), d=img.data;
+  for(let y=0;y<W;y++) for(let x=0;x<W;x++){
+    const dx=x-R, dy=y-R, dist=Math.hypot(dx,dy), i=(y*W+x)*4;
+    if(dist>R){ d[i+3]=0; continue; }
+    const [r,g,b]=hsvToRgb((Math.atan2(dy,dx)*180/Math.PI+360)%360, dist/R, cpV);
+    d[i]=r; d[i+1]=g; d[i+2]=b; d[i+3]= dist>R-1.5 ? 255*(R-dist)/1.5 : 255;
+  }
+  ctx.putImageData(img,0,0);
+}
+function cpUpdate(writeHex){
+  const hex = rgbToHex(...hsvToRgb(cpH,cpS,cpV));
+  const a = cpH*Math.PI/180, m=$('cpMark');
+  m.style.left = (115 + Math.cos(a)*cpS*115)+'px'; m.style.top = (115 + Math.sin(a)*cpS*115)+'px'; m.style.background = hex;
+  $('cpSw').style.background = hex; $('cpV').value = Math.round(cpV*100);
+  $('cpBright').style.background = 'linear-gradient(90deg,#000,'+rgbToHex(...hsvToRgb(cpH,cpS,1))+')';
+  if(writeHex) $('cpHex').value = hex.toUpperCase();
+}
+
+function drawOptions(){
+  document.querySelectorAll('.seg[data-opt]').forEach(el=>{
+    const k = el.dataset.opt;
+    el.innerHTML = SEGS[k].map(([v,l])=>'<button type="button" class="'+(String(S[k])===String(v)?'on':'')+'" data-v="'+v+'">'+l+'</button>').join('');
+    el.querySelectorAll('button').forEach(b=> b.onclick = ()=>{
+      S[k] = STRING_OPTS.includes(k) ? b.dataset.v : Number(b.dataset.v);
+      saveSettings(); applySettings(); drawOptions(); render(); previewRate();
+    });
+  });
+  const custom = !ACCENTS.includes(S.accent);
+  $('swatches').innerHTML = ACCENTS.map(c=>'<button type="button" style="background:'+c+'" class="'+(S.accent===c?'on':'')+'" onclick="setAccent(\''+c+'\')" aria-label="'+c+'"></button>').join('')
+    + (custom ? '<button type="button" class="on" style="background:'+S.accent+'" onclick="openPicker()" aria-label="custom"></button>' : '')
+    + '<button type="button" class="wheel" onclick="openPicker()" aria-label="Pick any color"></button>';
+  $('accentHex').textContent = 'Current: '+S.accent.toUpperCase()+'. Tap the rainbow circle for a color wheel or hex code.';
+  $('carry').innerHTML = COLS.filter(c=>c!=='accum').map(c=>'<label><input type="checkbox" '+(S.carry.includes(c)?'checked':'')+' onchange="toggleCarry(\''+c+'\',this.checked)">'+LABELS[c]+'</label>').join('');
+  document.querySelectorAll('[data-bool]').forEach(el=>{
+    const k = el.dataset.bool; el.checked = !!S[k];
+    el.onchange = ()=>{ S[k] = el.checked; saveSettings(); applySettings(); render(); };
+  });
+  $('wellNames').innerHTML = wellNames.map((n,i)=>'<div class="wn"><span>'+(i+1)+'</span><input type="text" maxlength="24" value="'+esc(n)+'" onchange="setWellName('+i+',this.value)"></div>').join('');
+}
+function setAccent(c){ S.accent=c; saveSettings(); applySettings(); drawOptions(); }
+function toggleCarry(c,on){ S.carry = S.carry.filter(x=>x!==c); if(on) S.carry.push(c); saveSettings(); resetForm(); }
+function setWellName(i,v){ v=String(v).trim(); wellNames[i] = v || DEFAULT_WELLS[i]; saveWells(); drawWells(); }
+function resetSettings(){
+  confirmBox('Reset settings?','Colors, sizes and formats go back to default. Your readings and well names stay.','Reset',false,()=>{
+    S = Object.assign({}, DEFAULTS); saveSettings(); applySettings(); drawOptions(); resetForm(); render(); closeModal(); toast('Settings reset');
+  });
+}
+
+/* ---------- wells ---------- */
+function drawWells(){
+  ['wellsEntry','wellsSheet'].forEach(id=>{
+    $(id).innerHTML = wellNames.map((n,i)=>'<button type="button" class="'+(i+1===well?'on':'')+'" onclick="pickWell('+(i+1)+')">'+esc(n)+'</button>').join('');
+  });
+  $('wellName').textContent = wellNames[well-1];
+}
+// Each well keeps its own unsaved entry boxes, so typing on one well never shows up on another
+const drafts = {};
+function saveDraft(){
+  if($('editId').value) return;
+  const d = {}; let any = false;
+  COLS.forEach(c=>{ d[c] = $(c).value; if(d[c]!=='') any = true; });
+  drafts[well] = any ? d : null;
+}
+function pickWell(w){
+  if($('editId').value) resetForm(); else saveDraft();
+  well = w; selected = null; localStorage.setItem(CURKEY, w);
+  drawWells(); fillCarry();
+  const d = drafts[w];
+  if(d) COLS.forEach(c=>{ $(c).value = d[c]??''; });
+  previewRate(); render(); if($('log').classList.contains('on')) renderLog();
+}
+function renameWell(){
+  $('mTitle').textContent = 'Rename '+wellNames[well-1];
+  $('mBody').innerHTML = '<input id="newName" maxlength="24">';
+  $('newName').value = wellNames[well-1];
+  setOk('Save', false, ()=>{ setWellName(well-1, $('newName').value); closeModal(); });
+  $('modal').classList.add('on'); $('newName').focus();
+}
+
+/* ---------- entry ---------- */
+function setStamp(dt){
+  $('d').value = dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate());
+  $('t').value = pad(dt.getHours())+':'+pad(dt.getMinutes());
+  previewRate();
+}
+// TIME starts at the last submitted entry's time, not the phone clock
+function setLastTime(){
+  let lt = readJSON(LTKEY);
+  if(!lt || !lt.date){ const all = rows.slice().sort((a,b)=>stamp(a)-stamp(b)); lt = all[all.length-1]; }
+  if(lt && lt.date && lt.time){ $('d').value = lt.date; $('t').value = lt.time; previewRate(); }
+  else setNow();
+}
+function addHour(){
+  const base = ($('d').value && $('t').value) ? new Date($('d').value+'T'+$('t').value+':00') : new Date();
+  setStamp(new Date(base.getTime() + 3600000));
+}
+function setNow(){
+  const n = new Date();
+  $('d').value = n.getFullYear()+'-'+pad(n.getMonth()+1)+'-'+pad(n.getDate());
+  $('t').value = pad(n.getHours())+':'+pad(n.getMinutes());
+  previewRate();
+}
+function stamp(r){ return new Date(r.date+'T'+r.time+':00').getTime(); }
+function sorted(w){ return wellRows(w).sort((a,b)=>stamp(a)-stamp(b) || a.id-b.id); }
+function num(v){ const x = parseFloat(String(v??'').replace(/,/g,'')); return isNaN(x) ? null : x; }
+function fillCarry(){
+  if($('editId').value) return;
+  const l = sorted(), last = l[l.length-1];
+  $('accum').value = '';
+  COLS.filter(c=>c!=='accum').forEach(c=>{
+    const on = S.carry.includes(c);
+    $(c).value = on && last ? (last[c]||'') : '';
+    $(c).classList.toggle('carried', on && !!last && !!last[c]);
+  });
+  const names = COLS.filter(c=>S.carry.includes(c)).map(c=>LABELS[c]);
+  $('carryHint').textContent = (names.length ? names.join(', ')+(names.length>1?' fill':' fills')+" in from this well's last reading (change this in OPTIONS). " : '')
+    + 'Everything is saved on this phone and works with no signal.';
+}
+
+// Gas rate for each row: (accum - prior accum) / hours * 24
+function computeRates(list){
+  const out = {};
+  for(let i=0;i<list.length;i++){
+    if(i===0){ out[list[i].id]=null; continue; }
+    const a = num(list[i].accum), p = num(list[i-1].accum);
+    const hrs = (stamp(list[i]) - stamp(list[i-1])) / 3600000;
+    out[list[i].id] = (a===null || p===null || hrs<=0) ? null : (a - p) / hrs * 24;
+  }
+  return out;
+}
+function rateFor(date,time,accum,excludeId){
+  const cand = {id:-1,date,time,accum};
+  const list = wellRows().filter(r=>r.id!==excludeId).concat([cand]).sort((a,b)=>stamp(a)-stamp(b));
+  const i = list.indexOf(cand);
+  if(i<=0) return {first:true};
+  const prev = list[i-1];
+  const hrs = (stamp(cand)-stamp(prev))/3600000;
+  if(hrs<=0) return {sameTime:true};
+  return {rate:(num(accum)-num(prev.accum))/hrs*24, hrs, prev};
+}
+function fmtRate(v){ return v===null||v===undefined||!isFinite(v) ? '' : v.toFixed(S.decimals); }
+function fmtHrs(h){ return (Math.round(h*100)/100)+' hr'; }
+function fmtTime(t){
+  if(S.timeFmt!=='12' || !t) return t;
+  let [h,m] = t.split(':').map(Number); const ap = h<12?'AM':'PM'; h = h%12 || 12;
+  return h+':'+pad(m)+' '+ap;
+}
+function fmtDate(d){ const [y,m,dd]=d.split('-'); return S.dateFmt==='dmy' ? dd+'/'+m+'/'+y : S.dateFmt==='ymd' ? d : m+'/'+dd+'/'+y; }
+
+function previewRate(){
+  const p = $('preview'), a = num($('accum').value);
+  p.classList.remove('warn');
+  if(a===null || !$('d').value || !$('t').value){ p.style.display='none'; return; }
+  const r = rateFor($('d').value,$('t').value,$('accum').value, Number($('editId').value)||null);
+  p.style.display='block';
+  if(r.first) p.textContent = 'First reading for this well: gas rate starts with the next entry.';
+  else if(r.sameTime) p.textContent = 'Another reading has this exact time. Change the time.';
+  else {
+    p.innerHTML = 'Gas rate: <b>'+fmtRate(r.rate)+' MCF/D</b> ('+fmtHrs(r.hrs)+' since '+esc(fmtTime(r.prev.time))+')';
+    if(r.rate<0) p.classList.add('warn');
+  }
+}
+
+function submitEntry(e, force){
+  if(e) e.preventDefault();
+  const date=$('d').value, time=$('t').value;
+  if(num($('accum').value)===null){ toast('Enter ACCUM'); $('accum').focus(); return; }
+  const editId = Number($('editId').value)||null;
+  if(wellRows().some(r=>r.id!==editId && r.date===date && r.time===time)){ toast('A reading already exists at that time'); return; }
+  if(!force && S.warnDrop){
+    const r = rateFor(date,time,$('accum').value,editId);
+    if(r.prev && num($('accum').value) < num(r.prev.accum)){
+      confirmBox('ACCUM is lower than last time','This reading ('+$('accum').value+') is below the prior ACCUM ('+r.prev.accum+'), so the gas rate will be negative. Save anyway?','Save anyway',false,()=>{ closeModal(); submitEntry(null,true); });
+      return;
+    }
+  }
+  const rec = {id: editId || Date.now(), well, date, time};
+  COLS.forEach(c=> rec[c] = $(c).value.trim());
+  if(editId){
+    const old = rows.find(r=>r.id===editId);
+    const changes = ['date','time',...COLS].filter(f=>String(old[f]??'')!==String(rec[f]??'')).map(f=>[f, old[f]??'', rec[f]??'']);
+    if(!changes.length){ toast('No changes to save'); selected=null; render(); resetForm(); return; }
+    addLog('edit', well, readingLabel(old), changes);
+    rows = rows.map(r=> r.id===editId ? rec : r); toast('Row updated. Logged '+changes.length+' change'+(changes.length>1?'s':''));
+  }
+  else { rows.push(rec); localStorage.setItem(LTKEY, JSON.stringify({date, time})); toast('Submitted to '+wellNames[well-1]); }
+  save(); selected=null; render(); resetForm();
+}
+function resetForm(){
+  drafts[well] = null;
+  $('f').reset(); $('editId').value=''; setLastTime();
+  $('submitBtn').textContent='SUBMIT'; $('cancelEdit').style.display='none';
+  $('preview').style.display='none';
+  fillCarry();
+}
+
+/* ---------- sheet ---------- */
+function render(){
+  const list = sorted(), rates = computeRates(list), t = $('tbl');
+  const nums = new Map(list.map((r,i)=>[r.id,i+1]));
+  const shown = S.newestFirst ? list.slice().reverse() : list;
+  let h = '<thead><tr><th class="rn">#</th><th>DATE</th><th>TIME</th><th>CHK</th><th>WHT</th><th>INT</th><th>STATIC</th><th>SPT</th><th>ACCUM</th><th class="gas">GAS RATE<br>MCF/D</th><th>WATER</th></tr></thead><tbody>';
+  if(!list.length) h += '<tr><td colspan="11" class="empty">No readings for '+esc(wellNames[well-1])+' yet. Submit one on the ENTRY tab.</td></tr>';
+  shown.forEach(r=>{
+    const g = rates[r.id];
+    h += '<tr'+(r.id===selected?' class="sel"':'')+' onclick="pick('+r.id+')"><td class="rn">'+nums.get(r.id)+'</td>'
+      + '<td class="l">'+fmtDate(r.date)+'</td><td>'+esc(fmtTime(r.time))+'</td>'
+      + PRE.map(c=>'<td>'+esc(r[c])+'</td>').join('')
+      + '<td class="gas'+(g<0?' neg':'')+'">'+fmtRate(g)+'</td><td>'+esc(r.water)+'</td></tr>';
+  });
+  t.innerHTML = h + '</tbody>';
+  $('editBtn').disabled = $('delBtn').disabled = selected===null;
+  const n = changeLog.filter(e=>e.well===well).length;
+  $('logBtn').textContent = 'Change log'+(n?' ('+n+')':'');
+}
+function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function pick(id){ selected = selected===id ? null : id; render(); }
+
+function editSelected(){
+  const r = rows.find(x=>x.id===selected); if(!r) return;
+  $('editId').value=r.id; $('d').value=r.date; $('t').value=r.time;
+  COLS.forEach(c=>{ $(c).value=r[c]??''; $(c).classList.remove('carried'); });
+  $('submitBtn').textContent='SAVE CHANGES'; $('cancelEdit').style.display='block';
+  show('entry'); previewRate();
+}
+function askDelete(){
+  const r = rows.find(x=>x.id===selected); if(!r) return;
+  confirmBox('Delete this reading?', fmtDate(r.date)+' '+fmtTime(r.time)+'  ACCUM '+r.accum, 'Delete', true, ()=>{
+    addLog('delete', r.well, readingLabel(r), COLS.filter(c=>r[c]!=='' && r[c]!=null).map(c=>[c, r[c], '']));
+    rows=rows.filter(x=>x.id!==selected); selected=null; save(); render(); closeModal(); toast('Row deleted');
+  });
+}
+function askClear(){
+  confirmBox('Delete ALL readings?','Every reading for all 5 wells is removed from this phone. Back up first if you might need them. Type DELETE to confirm.','Delete all',true,()=>{
+    if($('confirmText').value.trim().toUpperCase()!=='DELETE'){ toast('Type DELETE to confirm'); return; }
+    addLog('clear', 0, rows.length+' readings', []);
+    rows=[]; selected=null; save(); render(); resetForm(); closeModal(); toast('All readings deleted');
+  });
+  $('mBody').insertAdjacentHTML('beforeend','<input id="confirmText" style="margin-top:10px" placeholder="DELETE" autocapitalize="characters">');
+}
+
+/* ---------- modal / toast ---------- */
+function setOk(label, danger, fn){ const b=$('mOk'); b.textContent=label; b.className='btn '+(danger?'danger':'primary'); b.onclick=fn; }
+function confirmBox(title, body, okLabel, danger, fn){
+  $('mTitle').textContent=title; $('mBody').textContent=body; setOk(okLabel, danger, fn); $('modal').classList.add('on');
+}
+function closeModal(){ $('modal').classList.remove('on'); }
+let tt; function toast(m){ const el=$('toast'); el.textContent=m; el.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>el.classList.remove('show'),2600); }
+
+function show(v){
+  ['entry','sheet','options','log'].forEach(x=>{ $(x).classList.toggle('on', v===x); if($('tab-'+x)) $('tab-'+x).classList.toggle('on', v===x || (x==='sheet' && v==='log')); });
+  if(v==='log') renderLog();
+  if(v==='sheet') render();
+  if(v==='options'){ drawOptions(); showLinked(); }
+  window.scrollTo(0,0);
+}
+
+/* ---------- files ---------- */
+function stampName(){ const n=new Date(); return n.getFullYear()+pad(n.getMonth()+1)+pad(n.getDate())+'_'+pad(n.getHours())+pad(n.getMinutes()); }
+function safe(s){ return s.replace(/[^A-Za-z0-9_-]+/g,'_'); }
+function bytesToB64(u8){ let s=''; for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); }
+function saveBytes(name, u8, mime){
+  if(window.Android && Android.saveFileB64){
+    const ok = Android.saveFileB64(name, bytesToB64(u8), mime);
+    toast(ok ? 'Saved to Downloads: '+name : 'Could not save file');
+  } else webSave(name, u8, mime);
+}
+// iPhone: hand the file to the share sheet (Save to Files, Mail, AirDrop). Elsewhere: a normal download.
+function webSave(name, u8, mime, done){
+  const download = ()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([u8],{type:mime})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 60000); if(done) done(); };
+  let file = null;
+  try{ file = new File([u8], name, {type:mime}); }catch(e){}
+  if(file && navigator.canShare && navigator.share && navigator.canShare({files:[file]})){
+    navigator.share({files:[file]}).then(()=>{ if(done) done(); }).catch(e=>{ if(e && e.name==='AbortError') return; download(); });
+  } else download();
+}
+
+// Minimal .xlsx writer: uncompressed zip, one worksheet per well
+const CRC_T = (()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u8){ let c=0xFFFFFFFF; for(let i=0;i<u8.length;i++) c=CRC_T[(c^u8[i])&0xFF]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function zip(files){
+  const enc=new TextEncoder(), parts=[], central=[]; let off=0;
+  files.forEach(([name,text])=>{
+    const nb=enc.encode(name), data=enc.encode(text), crc=crc32(data);
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true); h.setUint16(8,0,true);
+    h.setUint32(14,crc,true); h.setUint32(18,data.length,true); h.setUint32(22,data.length,true); h.setUint16(26,nb.length,true);
+    parts.push(new Uint8Array(h.buffer), nb, data);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true);
+    c.setUint32(16,crc,true); c.setUint32(20,data.length,true); c.setUint32(24,data.length,true); c.setUint16(28,nb.length,true); c.setUint32(42,off,true);
+    central.push(new Uint8Array(c.buffer), nb);
+    off += 30+nb.length+data.length;
+  });
+  const csize = central.reduce((s,a)=>s+a.length,0);
+  const e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true); e.setUint16(8,files.length,true); e.setUint16(10,files.length,true); e.setUint32(12,csize,true); e.setUint32(16,off,true);
+  const all=parts.concat(central,[new Uint8Array(e.buffer)]), out=new Uint8Array(all.reduce((s,a)=>s+a.length,0));
+  let p=0; all.forEach(a=>{ out.set(a,p); p+=a.length; }); return out;
+}
+const xesc = esc;
+function xcell(r,c,v,style){
+  const ref = String.fromCharCode(65+c)+r, s = style ? ' s="'+style+'"' : '';
+  if(v===null||v===undefined||v==='') return style ? '<c r="'+ref+'"'+s+'/>' : '';
+  let n = null;
+  if(typeof v==='number') n = v;
+  else if(/^-?(\d[\d,]*)?\.?\d+$/.test(String(v).trim())) n = num(v);
+  if(n!==null && isFinite(n)) return '<c r="'+ref+'"'+s+'><v>'+n+'</v></c>';
+  return '<c r="'+ref+'"'+s+' t="inlineStr"><is><t xml:space="preserve">'+xesc(v)+'</t></is></c>';
+}
+function decStyle(v){ const m = String(v??'').trim().match(/\.(\d+)$/); return 4 + Math.min(m ? m[1].length : 0, 3); }
+function sheetXml(w){
+  const list = sorted(w), rates = computeRates(list);
+  const head = ['DATE','TIME','CHK','WHT','INT','STATIC','SPT','ACCUM','GAS RATE\nMCF/D','WATER'];
+  let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+    + '<cols><col min="1" max="1" width="12" customWidth="1"/><col min="2" max="8" width="10" customWidth="1"/><col min="9" max="9" width="12" customWidth="1"/><col min="10" max="10" width="10" customWidth="1"/></cols><sheetData>';
+  x += '<row r="1" ht="30" customHeight="1">'+head.map((h,i)=>xcell(1,i,h,1)).join('')+'</row>';
+  list.forEach((r,i)=>{
+    const g = rates[r.id], gv = g===null||!isFinite(g) ? '' : Number(g.toFixed(S.decimals));
+    x += '<row r="'+(i+2)+'">'+xcell(i+2,0,fmtDate(r.date),3)+xcell(i+2,1,fmtTime(r.time),3)
+      + PRE.map((c,j)=>xcell(i+2,j+2,r[c],decStyle(r[c]))).join('') + xcell(i+2,8,gv,2) + xcell(i+2,9,r.water,decStyle(r.water)) + '</row>';
+  });
+  return x + '</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
+}
+function logSheetXml(){
+  const head = ['CHANGED ON','WELL','READING','ACTION','FIELD','OLD VALUE','NEW VALUE'];
+  let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+    + '<cols><col min="1" max="1" width="20" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="20" customWidth="1"/><col min="4" max="4" width="20" customWidth="1"/><col min="5" max="7" width="12" customWidth="1"/></cols><sheetData>';
+  x += '<row r="1" ht="22" customHeight="1">'+head.map((h,i)=>xcell(1,i,h,1)).join('')+'</row>';
+  let r = 2;
+  changeLog.forEach(e=>{
+    const base = [whenLabel(e.at), e.well ? wellNames[e.well-1] : 'All wells', e.reading||'', ACTION_TEXT[e.action]];
+    const lines = e.changes.length ? e.changes : [null];
+    lines.forEach(c=>{
+      const vals = base.concat(c ? [FIELD_LABELS[c[0]], showVal(c[0],c[1]), e.action==='edit' ? showVal(c[0],c[2]) : ''] : ['','','']);
+      x += '<row r="'+r+'">'+vals.map((v,i)=>xcell(r,i,v===''?'':String(v),3)).join('')+'</row>'; r++;
+    });
+  });
+  return x + '</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
+}
+function buildXlsx(wells, withLog){
+  const names = [];
+  wells.forEach(w=>{ let n = wellNames[w-1].replace(/[\\\/\?\*\[\]:']/g,' ').slice(0,31).trim() || ('Well '+w); while(names.includes(n) || n.toLowerCase()==='change log') n = n.slice(0,28)+' '+w; names.push(n); });
+  const sheets = wells.map((w,i)=>({name:names[i], xml:()=>sheetXml(w)}));
+  if(withLog && changeLog.length) sheets.push({name:'Change Log', xml:logSheetXml});
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const files = [
+    ['[Content_Types].xml', X+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+      + sheets.map((sh,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>'],
+    ['_rels/.rels', X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', X+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+      + sheets.map((sh,i)=>'<sheet name="'+xesc(sh.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + sheets.map((sh,i)=>'<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')
+      + '<Relationship Id="rId'+(sheets.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['xl/styles.xml', X+'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + '<numFmts count="4"><numFmt numFmtId="164" formatCode="0"/><numFmt numFmtId="165" formatCode="0.0"/><numFmt numFmtId="166" formatCode="0.00"/><numFmt numFmtId="167" formatCode="0.000"/></numFmts>'
+      + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+      + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+      + '<fill><patternFill patternType="solid"><fgColor rgb="FFD9DEE5"/><bgColor indexed="64"/></patternFill></fill></fills>'
+      + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+      + '<border><left style="thin"><color rgb="FF9AA4B0"/></left><right style="thin"><color rgb="FF9AA4B0"/></right><top style="thin"><color rgb="FF9AA4B0"/></top><bottom style="thin"><color rgb="FF9AA4B0"/></bottom><diagonal/></border></borders>'
+      + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+      + '<cellXfs count="8">'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment horizontal="center"/></xf>'
+      + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+      + '<xf numFmtId="'+(164+S.decimals)+'" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"><alignment horizontal="center"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment horizontal="center"/></xf>'
+      + [164,165,166,167].map(f=>'<xf numFmtId="'+f+'" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment horizontal="center"/></xf>').join('')
+      + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']
+  ];
+  sheets.forEach((sh,i)=> files.push(['xl/worksheets/sheet'+(i+1)+'.xml', sh.xml()]));
+  return zip(files);
+}
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const hasRows = ()=> [1,2,3,4,5].some(w=>wellRows(w).length);
+const allWellsXlsx = ()=> buildXlsx([1,2,3,4,5].filter(w=>wellRows(w).length), true);
+function cleanName(v){ return String(v).replace(/\.xlsx$/i,'').replace(/[\\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80); }
+function fileNameFrom(base){ return cleanName(base) + (S.fileDate ? ' '+stampName() : '') + '.xlsx'; }
+// Ask for the Excel file name before making a new file
+function askName(def, cb){
+  $('mTitle').textContent = 'Name the Excel file';
+  $('mBody').innerHTML = '<input id="fName" maxlength="80"><label class="chk"><input type="checkbox" id="fDate">Add date and time to the name</label><div class="hint" id="fPrev"></div>';
+  $('fName').value = def; $('fDate').checked = !!S.fileDate;
+  const prev = ()=>{ S.fileDate = $('fDate').checked; $('fPrev').textContent = 'Saves as: '+fileNameFrom($('fName').value || def); };
+  $('fName').oninput = prev; $('fDate').onchange = prev; prev();
+  setOk('Save', false, ()=>{ const n = cleanName($('fName').value); if(!n){ toast('Enter a file name'); return; }
+    saveSettings(); closeModal(); cb(n); });
+  $('modal').classList.add('on'); $('fName').focus(); $('fName').select();
+}
+function exportXlsx(all){
+  if(all){
+    if(!hasRows()){ toast('Nothing to export yet'); return; }
+    askName(S.fileName, base=>{ S.fileName = base; saveSettings(); writeAllWells(fileNameFrom(base)); });
+    return;
+  }
+  if(!wellRows().length){ toast('Nothing to export yet'); return; }
+  askName(cleanName(S.fileName+' - '+wellNames[well-1]), base=>saveBytes(fileNameFrom(base), buildXlsx([well]), XLSX_MIME));
+}
+function writeAllWells(name){
+  {
+    const u8 = allWellsXlsx();
+    if(window.Android && Android.saveAndLink){
+      const ok = Android.saveAndLink(name, bytesToB64(u8), XLSX_MIME);
+      toast(ok ? 'Saved to Downloads: '+name+'. "Update Excel file" now updates this file.' : 'Could not save file');
+      showLinked();
+    } else {
+      try{ localStorage.setItem(LASTX, name); }catch(e){}
+      webSave(name, u8, XLSX_MIME, showLinked);
+    }
+  }
+}
+// Rewrite the linked workbook with all current readings
+function updateExcel(){
+  if(!hasRows()){ toast('Nothing to export yet'); return; }
+  if(!(window.Android && Android.updateLinked)){
+    const n = localStorage.getItem(LASTX);
+    if(!n){ exportXlsx(true); return; }
+    toast('Save to Files, pick the same folder, then tap Replace');
+    webSave(n, allWellsXlsx(), XLSX_MIME);
+    return;
+  }
+  const b64 = bytesToB64(allWellsXlsx());
+  const r = Android.updateLinked(b64);
+  if(r==='ok'){ toast('Updated '+Android.linkedName()); return; }
+  if(r==='none'){ exportXlsx(true); return; }
+  toast("Couldn't find your Excel file. Pick it to update.");
+  setTimeout(()=>Android.pickAndUpdate(b64), 900);
+}
+function linkOther(){
+  if(!hasRows()){ toast('Nothing to export yet'); return; }
+  if(window.Android && Android.pickAndUpdate) Android.pickAndUpdate(bytesToB64(allWellsXlsx()));
+  else exportXlsx(true);
+}
+function onLinkedResult(ok, name, picked){
+  if(ok) toast('Updated '+name+'. This is now your linked file.');
+  else if(picked) toast("Couldn't write to that file. Try one in Downloads.");
+  showLinked();
+}
+function showLinked(){
+  if(!IS_APK){
+    const n = localStorage.getItem(LASTX) || '';
+    $('linkedInfo').textContent = n ? 'Workbook: '+n+'. Update saves it again with every reading.' : 'No workbook yet. The first update asks for a name.';
+    return;
+  }
+  const n = (window.Android && Android.linkedName) ? Android.linkedName() : '';
+  $('linkedInfo').textContent = n ? 'Linked file: '+n : 'No linked file yet. The first update makes a new one in Downloads.';
+}
+function backup(){
+  const data = JSON.stringify({app:'production-logger', version:1, saved:new Date().toISOString(), rows, wellNames, settings:S, changeLog}, null, 1);
+  saveBytes('Flowback_Logbook_backup_'+stampName()+'.json', new TextEncoder().encode(data), 'application/json');
+}
+function restore(input){
+  const f = input.files && input.files[0]; input.value=''; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    let d; try{ d = JSON.parse(String(rd.result).replace(/^\uFEFF/,'')); }catch(e){ toast('That file is not a Flowback Logbook backup'); return; }
+    if(!d || d.app!=='production-logger' || !Array.isArray(d.rows)){ toast('That file is not a Flowback Logbook backup'); return; }
+    confirmBox('Restore this backup?', 'It has '+d.rows.length+' readings saved '+String(d.saved||'').slice(0,10)+'. It replaces everything on this phone now.', 'Restore', true, ()=>{
+      rows = d.rows; rows.forEach(r=>{ if(!r.well) r.well=1; });
+      if(Array.isArray(d.changeLog)) changeLog = d.changeLog;
+      addLog('restore', 0, 'saved '+String(d.saved||'').slice(0,10), []);
+      if(Array.isArray(d.wellNames)&&d.wellNames.length===5) wellNames=d.wellNames;
+      if(d.settings) S = Object.assign({}, DEFAULTS, d.settings);
+      save(); saveWells(); saveSettings(); applySettings(); drawWells(); drawOptions(); resetForm(); render(); closeModal();
+      toast('Backup restored');
+    });
+  };
+  rd.readAsText(f);
+}
+
+applySettings(); drawWells(); resetForm(); render();
+
+/* ---------- web app (iPhone / browser) ---------- */
+const INSTALL_KEY = 'prodlog.installhint.v1';
+function hideInstall(){ $('install').classList.remove('on'); try{ localStorage.setItem(INSTALL_KEY, '1'); }catch(e){} }
+if(!IS_APK){
+  $('otherBtn').style.display = 'none';
+  document.querySelector('[onclick="exportXlsx(true)"].btn:not(.full)').classList.add('full');
+  $('dataHint').textContent = '"Update Excel file" saves your workbook again with every reading for all wells, one tab per well, under the same name as last time. In the share sheet tap Save to Files, pick the same folder and tap Replace, so the old copy is overwritten. Changes typed into that file in Excel get replaced. "New Excel file" asks for a new name. Readings live only on this phone, so back up now and then. A backup holds every well, reading and setting, so you can move to a new phone.';
+  if(!('wakeLock' in navigator)) $('keepSub').textContent = 'Needs a newer iOS version (18.4 or later) on this phone.';
+  if(!STANDALONE && !localStorage.getItem(INSTALL_KEY)){
+    $('installTxt').textContent = IS_IOS
+      ? 'Open this page in Safari, tap the Share button, then Add to Home Screen. Do it before you log anything: the home screen app keeps its own readings, separate from Safari, and works with no signal.'
+      : 'Use your browser menu and pick Install app or Add to Home screen. It then works with no signal.';
+    $('install').classList.add('on');
+  }
+  if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost'))
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+}
+</script>
+</body>
+</html>
