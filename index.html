@@ -47,6 +47,14 @@
   .field input{width:100%;font-size:18px;padding:11px 12px;border:1px solid var(--line);border-radius:8px;font-variant-numeric:tabular-nums}
   .field input:focus,.modal input:focus,.wn input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
   .field input.carried{border-style:dashed}
+  .field textarea{width:100%;font:inherit;font-size:18px;padding:11px 12px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--field);resize:vertical;min-height:72px}
+  :root[data-theme="dark"] .field textarea{color-scheme:dark}
+  .field textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+  .field.top{align-items:start}.field.top label{padding-top:12px}
+  .field .sub2{grid-column:2;margin:-6px 0 2px;color:var(--muted);font-size:13px}
+  td.man{font-style:italic}
+  td.man:after{content:"*"}
+  td.note{text-align:left;white-space:normal;min-width:180px;max-width:320px}
   .timerow{display:grid;grid-template-columns:1fr auto auto;gap:8px}
   .timerow #d{grid-column:1 / span 3}
   .timerow .btn{padding:12px 10px;font-size:15px}
@@ -183,8 +191,11 @@
       <div class="field"><label for="int">INT</label><input id="int" inputmode="decimal"></div>
       <div class="field"><label for="static">STATIC</label><input id="static" inputmode="decimal"></div>
       <div class="field"><label for="spt">SPT</label><input id="spt" inputmode="decimal"></div>
-      <div class="field"><label for="accum">ACCUM</label><input id="accum" inputmode="decimal" required oninput="previewRate()"></div>
+      <div class="field"><label for="accum">ACCUM</label><input id="accum" inputmode="decimal" oninput="previewRate()"></div>
       <div class="field"><label for="water">WATER</label><input id="water" inputmode="decimal"></div>
+      <div class="field"><label for="gas">GAS RATE</label><input id="gas" inputmode="decimal" placeholder="Auto" oninput="previewRate()">
+        <div class="sub2">Leave blank to calculate from ACCUM. Type a rate to use yours instead.</div></div>
+      <div class="field top"><label for="note">COMMENT</label><textarea id="note" rows="2" maxlength="500" placeholder="Optional"></textarea></div>
       <div id="preview" class="preview"></div>
       <button class="btn primary" id="submitBtn" type="submit">SUBMIT</button>
       <button class="btn" id="cancelEdit" type="button" style="width:100%;margin-top:8px;display:none" onclick="resetForm()">Cancel edit</button>
@@ -202,7 +213,7 @@
     </div>
     <div class="logbar"><span class="hint" style="margin:0">Tap a row to edit or delete it.</span><button class="link" type="button" onclick="openLog()" id="logBtn">Change log</button></div>
     <div class="wrap"><table id="tbl"></table></div>
-    <p class="hint">Gas rate (MCF/D) = (ACCUM − prior ACCUM) ÷ hours between readings × 24.</p>
+    <p class="hint">Gas rate (MCF/D) = (ACCUM − prior ACCUM) ÷ hours between readings × 24. A rate with * was entered by hand.</p>
   </section>
 
   <section id="log" class="view">
@@ -254,7 +265,7 @@
       <p class="hint" id="dataHint" style="margin:0 0 12px">"Update Excel file" rewrites your linked workbook with every reading for all wells, one tab per well, so it always matches the app. Changes you typed into that file in Excel get replaced. "New Excel file" asks what to name it. Files save to your phone's Downloads folder. A backup holds every well, reading and setting, so you can move to a new phone.</p>
     </div>
     <div class="card" style="margin-top:12px;padding:12px 14px"><button class="btn" style="width:100%" onclick="resetSettings()">Reset settings to default</button></div>
-    <div class="ver">Flowback Logbook 1.7</div>
+    <div class="ver">Flowback Logbook 1.8</div>
   </section>
 </main>
 
@@ -275,6 +286,8 @@ const pad = n => String(n).padStart(2,'0');
 const LASTX = 'prodlog.lastxlsx.v1', LOGKEY = 'prodlog.changelog.v1', LTKEY = 'prodlog.lasttime.v1', KEY = 'prodlog.rows.v1', WKEY = 'prodlog.wells.v1', CURKEY = 'prodlog.curwell.v1', SKEY = 'prodlog.settings.v1';
 const COLS = ['chk','wht','int','static','spt','accum','water'];
 const PRE = COLS.slice(0,6); // columns before GAS RATE; WATER comes after it
+const EXTRA = ['gas','note']; // hand-entered gas rate (overrides the calculated one) and comment
+const FORM = COLS.concat(EXTRA);
 const LABELS = {chk:'CHK',wht:'WHT',int:'INT',static:'STATIC',spt:'SPT',accum:'ACCUM',water:'WATER'};
 const DEFAULT_WELLS = ['Well 1','Well 2','Well 3','Well 4','Well 5'];
 const DEFAULTS = {theme:'system', accent:'#0b6e4f', zoom:1, sheetSize:13, density:7, decimals:1,
@@ -304,7 +317,7 @@ function saveLog(){ localStorage.setItem(LOGKEY, JSON.stringify(changeLog)); }
 function addLog(action, w, reading, changes){
   changeLog.push({at:new Date().toISOString(), well:w, action, reading, changes:changes||[]}); saveLog();
 }
-const FIELD_LABELS = Object.assign({date:'DATE', time:'TIME'}, LABELS);
+const FIELD_LABELS = Object.assign({date:'DATE', time:'TIME', gas:'GAS RATE', note:'COMMENT'}, LABELS);
 function readingLabel(r){ return r ? fmtDate(r.date)+' '+fmtTime(r.time) : ''; }
 function whenLabel(iso){ const d=new Date(iso); return fmtDate(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()))+' '+fmtTime(pad(d.getHours())+':'+pad(d.getMinutes())); }
 function showVal(f,v){ if(v===''||v==null) return '(blank)'; return f==='date' ? fmtDate(v) : f==='time' ? fmtTime(v) : v; }
@@ -453,7 +466,7 @@ const drafts = {};
 function saveDraft(){
   if($('editId').value) return;
   const d = {}; let any = false;
-  COLS.forEach(c=>{ d[c] = $(c).value; if(d[c]!=='') any = true; });
+  FORM.forEach(c=>{ d[c] = $(c).value; if(d[c]!=='') any = true; });
   drafts[well] = any ? d : null;
 }
 function pickWell(w){
@@ -461,7 +474,7 @@ function pickWell(w){
   well = w; selected = null; localStorage.setItem(CURKEY, w);
   drawWells(); fillCarry();
   const d = drafts[w];
-  if(d) COLS.forEach(c=>{ $(c).value = d[c]??''; });
+  if(d) FORM.forEach(c=>{ $(c).value = d[c]??''; });
   previewRate(); render(); if($('log').classList.contains('on')) renderLog();
 }
 function renameWell(){
@@ -501,7 +514,7 @@ function num(v){ const x = parseFloat(String(v??'').replace(/,/g,'')); return is
 function fillCarry(){
   if($('editId').value) return;
   const l = sorted(), last = l[l.length-1];
-  $('accum').value = '';
+  $('accum').value = ''; EXTRA.forEach(c=>{ $(c).value = ''; });
   COLS.filter(c=>c!=='accum').forEach(c=>{
     const on = S.carry.includes(c);
     $(c).value = on && last ? (last[c]||'') : '';
@@ -513,19 +526,22 @@ function fillCarry(){
 }
 
 // Gas rate for each row: (accum - prior accum) / hours * 24
+// A hand-entered GAS RATE wins over the calculated one. Readings with no ACCUM are skipped for the next calculation.
 function computeRates(list){
-  const out = {};
+  const out = {}; let prev = null;
   for(let i=0;i<list.length;i++){
-    if(i===0){ out[list[i].id]=null; continue; }
-    const a = num(list[i].accum), p = num(list[i-1].accum);
-    const hrs = (stamp(list[i]) - stamp(list[i-1])) / 3600000;
-    out[list[i].id] = (a===null || p===null || hrs<=0) ? null : (a - p) / hrs * 24;
+    const r = list[i], a = num(r.accum), m = num(r.gas);
+    let g = null;
+    if(a!==null && prev){ const hrs = (stamp(r) - stamp(prev)) / 3600000; if(hrs>0) g = (a - num(prev.accum)) / hrs * 24; }
+    out[r.id] = m!==null ? m : g;
+    if(a!==null) prev = r;
   }
   return out;
 }
+const isManual = r => num(r.gas)!==null;
 function rateFor(date,time,accum,excludeId){
   const cand = {id:-1,date,time,accum};
-  const list = wellRows().filter(r=>r.id!==excludeId).concat([cand]).sort((a,b)=>stamp(a)-stamp(b));
+  const list = wellRows().filter(r=>r.id!==excludeId && num(r.accum)!==null).concat([cand]).sort((a,b)=>stamp(a)-stamp(b));
   const i = list.indexOf(cand);
   if(i<=0) return {first:true};
   const prev = list[i-1];
@@ -543,8 +559,14 @@ function fmtTime(t){
 function fmtDate(d){ const [y,m,dd]=d.split('-'); return S.dateFmt==='dmy' ? dd+'/'+m+'/'+y : S.dateFmt==='ymd' ? d : m+'/'+dd+'/'+y; }
 
 function previewRate(){
-  const p = $('preview'), a = num($('accum').value);
+  const p = $('preview'), a = num($('accum').value), m = num($('gas').value);
   p.classList.remove('warn');
+  if(m!==null){
+    p.style.display='block';
+    const r = (a!==null && $('d').value && $('t').value) ? rateFor($('d').value,$('t').value,$('accum').value, Number($('editId').value)||null) : {};
+    p.innerHTML = 'Gas rate: <b>'+fmtRate(m)+' MCF/D</b> (entered by hand'+(r.rate!==undefined && isFinite(r.rate) ? '; calculated would be '+fmtRate(r.rate) : '')+')';
+    return;
+  }
   if(a===null || !$('d').value || !$('t').value){ p.style.display='none'; return; }
   const r = rateFor($('d').value,$('t').value,$('accum').value, Number($('editId').value)||null);
   p.style.display='block';
@@ -559,10 +581,11 @@ function previewRate(){
 function submitEntry(e, force){
   if(e) e.preventDefault();
   const date=$('d').value, time=$('t').value;
-  if(num($('accum').value)===null){ toast('Enter ACCUM'); $('accum').focus(); return; }
+  if(num($('accum').value)===null && num($('gas').value)===null){ toast('Enter ACCUM or a gas rate'); $('accum').focus(); return; }
+  if($('gas').value.trim() && num($('gas').value)===null){ toast('Gas rate must be a number'); $('gas').focus(); return; }
   const editId = Number($('editId').value)||null;
   if(wellRows().some(r=>r.id!==editId && r.date===date && r.time===time)){ toast('A reading already exists at that time'); return; }
-  if(!force && S.warnDrop){
+  if(!force && S.warnDrop && num($('accum').value)!==null){
     const r = rateFor(date,time,$('accum').value,editId);
     if(r.prev && num($('accum').value) < num(r.prev.accum)){
       confirmBox('ACCUM is lower than last time','This reading ('+$('accum').value+') is below the prior ACCUM ('+r.prev.accum+'), so the gas rate will be negative. Save anyway?','Save anyway',false,()=>{ closeModal(); submitEntry(null,true); });
@@ -570,10 +593,10 @@ function submitEntry(e, force){
     }
   }
   const rec = {id: editId || Date.now(), well, date, time};
-  COLS.forEach(c=> rec[c] = $(c).value.trim());
+  FORM.forEach(c=> rec[c] = $(c).value.trim());
   if(editId){
     const old = rows.find(r=>r.id===editId);
-    const changes = ['date','time',...COLS].filter(f=>String(old[f]??'')!==String(rec[f]??'')).map(f=>[f, old[f]??'', rec[f]??'']);
+    const changes = ['date','time',...FORM].filter(f=>String(old[f]??'')!==String(rec[f]??'')).map(f=>[f, old[f]??'', rec[f]??'']);
     if(!changes.length){ toast('No changes to save'); selected=null; render(); resetForm(); return; }
     addLog('edit', well, readingLabel(old), changes);
     rows = rows.map(r=> r.id===editId ? rec : r); toast('Row updated. Logged '+changes.length+' change'+(changes.length>1?'s':''));
@@ -594,14 +617,14 @@ function render(){
   const list = sorted(), rates = computeRates(list), t = $('tbl');
   const nums = new Map(list.map((r,i)=>[r.id,i+1]));
   const shown = S.newestFirst ? list.slice().reverse() : list;
-  let h = '<thead><tr><th class="rn">#</th><th>DATE</th><th>TIME</th><th>CHK</th><th>WHT</th><th>INT</th><th>STATIC</th><th>SPT</th><th>ACCUM</th><th class="gas">GAS RATE<br>MCF/D</th><th>WATER</th></tr></thead><tbody>';
-  if(!list.length) h += '<tr><td colspan="11" class="empty">No readings for '+esc(wellNames[well-1])+' yet. Submit one on the ENTRY tab.</td></tr>';
+  let h = '<thead><tr><th class="rn">#</th><th>DATE</th><th>TIME</th><th>CHK</th><th>WHT</th><th>INT</th><th>STATIC</th><th>SPT</th><th>ACCUM</th><th class="gas">GAS RATE<br>MCF/D</th><th>WATER</th><th>COMMENT</th></tr></thead><tbody>';
+  if(!list.length) h += '<tr><td colspan="12" class="empty">No readings for '+esc(wellNames[well-1])+' yet. Submit one on the ENTRY tab.</td></tr>';
   shown.forEach(r=>{
     const g = rates[r.id];
     h += '<tr'+(r.id===selected?' class="sel"':'')+' onclick="pick('+r.id+')"><td class="rn">'+nums.get(r.id)+'</td>'
       + '<td class="l">'+fmtDate(r.date)+'</td><td>'+esc(fmtTime(r.time))+'</td>'
       + PRE.map(c=>'<td>'+esc(r[c])+'</td>').join('')
-      + '<td class="gas'+(g<0?' neg':'')+'">'+fmtRate(g)+'</td><td>'+esc(r.water)+'</td></tr>';
+      + '<td class="gas'+(g<0?' neg':'')+(isManual(r)?' man':'')+'">'+fmtRate(g)+'</td><td>'+esc(r.water)+'</td><td class="note">'+esc(r.note)+'</td></tr>';
   });
   t.innerHTML = h + '</tbody>';
   $('editBtn').disabled = $('delBtn').disabled = selected===null;
@@ -614,14 +637,14 @@ function pick(id){ selected = selected===id ? null : id; render(); }
 function editSelected(){
   const r = rows.find(x=>x.id===selected); if(!r) return;
   $('editId').value=r.id; $('d').value=r.date; $('t').value=r.time;
-  COLS.forEach(c=>{ $(c).value=r[c]??''; $(c).classList.remove('carried'); });
+  FORM.forEach(c=>{ $(c).value=r[c]??''; $(c).classList.remove('carried'); });
   $('submitBtn').textContent='SAVE CHANGES'; $('cancelEdit').style.display='block';
   show('entry'); previewRate();
 }
 function askDelete(){
   const r = rows.find(x=>x.id===selected); if(!r) return;
   confirmBox('Delete this reading?', fmtDate(r.date)+' '+fmtTime(r.time)+'  ACCUM '+r.accum, 'Delete', true, ()=>{
-    addLog('delete', r.well, readingLabel(r), COLS.filter(c=>r[c]!=='' && r[c]!=null).map(c=>[c, r[c], '']));
+    addLog('delete', r.well, readingLabel(r), FORM.filter(c=>r[c]!=='' && r[c]!=null).map(c=>[c, r[c], '']));
     rows=rows.filter(x=>x.id!==selected); selected=null; save(); render(); closeModal(); toast('Row deleted');
   });
 }
@@ -706,15 +729,15 @@ function xcell(r,c,v,style){
 function decStyle(v){ const m = String(v??'').trim().match(/\.(\d+)$/); return 4 + Math.min(m ? m[1].length : 0, 3); }
 function sheetXml(w){
   const list = sorted(w), rates = computeRates(list);
-  const head = ['DATE','TIME','CHK','WHT','INT','STATIC','SPT','ACCUM','GAS RATE\nMCF/D','WATER'];
+  const head = ['DATE','TIME','CHK','WHT','INT','STATIC','SPT','ACCUM','GAS RATE\nMCF/D','WATER','COMMENT'];
   let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
     + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-    + '<cols><col min="1" max="1" width="12" customWidth="1"/><col min="2" max="8" width="10" customWidth="1"/><col min="9" max="9" width="12" customWidth="1"/><col min="10" max="10" width="10" customWidth="1"/></cols><sheetData>';
+    + '<cols><col min="1" max="1" width="12" customWidth="1"/><col min="2" max="8" width="10" customWidth="1"/><col min="9" max="9" width="12" customWidth="1"/><col min="10" max="10" width="10" customWidth="1"/><col min="11" max="11" width="40" customWidth="1"/></cols><sheetData>';
   x += '<row r="1" ht="30" customHeight="1">'+head.map((h,i)=>xcell(1,i,h,1)).join('')+'</row>';
   list.forEach((r,i)=>{
     const g = rates[r.id], gv = g===null||!isFinite(g) ? '' : Number(g.toFixed(S.decimals));
     x += '<row r="'+(i+2)+'">'+xcell(i+2,0,fmtDate(r.date),3)+xcell(i+2,1,fmtTime(r.time),3)
-      + PRE.map((c,j)=>xcell(i+2,j+2,r[c],decStyle(r[c]))).join('') + xcell(i+2,8,gv,2) + xcell(i+2,9,r.water,decStyle(r.water)) + '</row>';
+      + PRE.map((c,j)=>xcell(i+2,j+2,r[c],decStyle(r[c]))).join('') + (isManual(r) ? xcell(i+2,8,num(r.gas),decStyle(r.gas)) : xcell(i+2,8,gv,2)) + xcell(i+2,9,r.water,decStyle(r.water)) + xcell(i+2,10,r.note?String(r.note):'',3) + '</row>';
   });
   return x + '</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
 }
