@@ -180,6 +180,22 @@
   .install.on{display:block}
   .install b{display:block;margin-bottom:2px}
   .install .row{display:flex;justify-content:flex-end;margin-top:6px}
+  .tabs button{font-size:14px}
+  .gchips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+  .gchips button{display:flex;align-items:center;gap:7px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;padding:8px 12px;font-size:14px;font-weight:700;opacity:.6}
+  .gchips button.on{opacity:1;border-color:var(--c)}
+  .gchips button i{width:12px;height:12px;border-radius:50%;background:var(--c)}
+  .gchips button em{font-style:normal;font-weight:500;font-size:12px;color:var(--muted)}
+  .gbox{padding:8px 6px 4px}
+  #gWrap{position:relative;touch-action:pan-y}
+  #gSvg{display:block;width:100%;height:300px;overflow:visible}
+  #gSvg text{font-size:11px;fill:var(--muted);font-variant-numeric:tabular-nums}
+  #gSvg .gl{stroke:var(--line);stroke-width:1}
+  #gSvg .cur{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3}
+  .gtip{position:absolute;top:6px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;line-height:1.45;box-shadow:0 2px 10px rgba(0,0,0,.18);display:none;white-space:nowrap;z-index:2}
+  .gtip b{display:block;font-size:12px;color:var(--muted)}
+  .gtip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+  .gempty{padding:60px 16px;text-align:center;color:var(--muted)}
   .ver{text-align:center;color:var(--muted);font-size:12px;margin-top:18px}
 </style>
 </head>
@@ -189,6 +205,7 @@
   <div class="tabs">
     <button id="tab-entry" class="on" onclick="show('entry')">ENTRY</button>
     <button id="tab-sheet" onclick="show('sheet')">SHEET</button>
+    <button id="tab-graph" onclick="show('graph')">GRAPH</button>
     <button id="tab-options" onclick="show('options')">OPTIONS</button>
   </div>
 </header>
@@ -236,6 +253,15 @@
     <div class="logbar"><span class="hint" style="margin:0">Tap a row to edit or delete it.</span><button class="link" type="button" onclick="openLog()" id="logBtn">Change log</button></div>
     <div class="wrap"><table id="tbl"></table></div>
     <p class="hint">Gas rate (MCF/D) = (ACCUM − prior ACCUM) ÷ hours between readings × 24. A rate with * was entered by hand.</p>
+  </section>
+
+  <section id="graph" class="view">
+    <div class="wells" id="wellsGraph"></div>
+    <div class="seg" id="gMode" style="margin:0 0 10px"></div>
+    <div class="gchips" id="gChips"></div>
+    <div class="gbox card"><div id="gWrap"><svg id="gSvg" role="img" aria-label="Graph of readings"></svg><div class="gtip" id="gTip"></div></div></div>
+    <div class="seg" id="gRange" style="margin:10px 0 0"></div>
+    <p class="hint" id="gHint">Tap or drag on the graph to see each reading.</p>
   </section>
 
   <section id="log" class="view">
@@ -315,7 +341,7 @@ const EXTRA = ['gas','note']; // hand-entered gas rate (overrides the calculated
 const FORM = COLS.concat(EXTRA);
 const LABELS = {chk:'CHK',wht:'WHT',int:'INT',static:'STATIC',spt:'SPT',accum:'ACCUM',water:'WATER'};
 const DEFAULT_WELLS = ['Well 1','Well 2','Well 3','Well 4','Well 5'];
-const DEFAULTS = {theme:'system', palette:'classic', accent:'#0b6e4f', zoom:1, sheetSize:13, density:7, decimals:1,
+const DEFAULTS = {graph:['gas'], graphMode:'overlay', graphRange:'all', theme:'system', palette:'classic', accent:'#0b6e4f', zoom:1, sheetSize:13, density:7, decimals:1,
   timeFmt:'24', dateFmt:'mdy', fileName:'Flowback log', fileDate:true, newestFirst:false, warnDrop:true, keepOn:false, carry:['chk']};
 // [key, name, swatch background, light accent, dark accent]
 const PALS = [['classic','Classic','#f4f5f7','#0b6e4f','#0b6e4f'],['midnight','Midnight','#0a1322','#13294b','#7ed957'],['forest','Forest & Gold','#0b130f','#1e5b3a','#d9b44a'],
@@ -496,7 +522,7 @@ function resetSettings(){
 
 /* ---------- wells ---------- */
 function drawWells(){
-  ['wellsEntry','wellsSheet'].forEach(id=>{
+  ['wellsEntry','wellsSheet','wellsGraph'].forEach(id=>{
     $(id).innerHTML = wellNames.map((n,i)=>'<button type="button" class="'+(i+1===well?'on':'')+'" onclick="pickWell('+(i+1)+')">'+esc(n)+'</button>').join('');
   });
   $('wellName').textContent = wellNames[well-1];
@@ -515,7 +541,7 @@ function pickWell(w){
   drawWells(); fillCarry();
   const d = drafts[w];
   if(d) FORM.forEach(c=>{ $(c).value = d[c]??''; });
-  previewRate(); render(); if($('log').classList.contains('on')) renderLog();
+  previewRate(); render(); if($('log').classList.contains('on')) renderLog(); if($('graph').classList.contains('on')) drawGraph();
 }
 function renameWell(){
   $('mTitle').textContent = 'Rename '+wellNames[well-1];
@@ -706,9 +732,10 @@ function closeModal(){ $('modal').classList.remove('on'); }
 let tt; function toast(m){ const el=$('toast'); el.textContent=m; el.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>el.classList.remove('show'),2600); }
 
 function show(v){
-  ['entry','sheet','options','log'].forEach(x=>{ $(x).classList.toggle('on', v===x); if($('tab-'+x)) $('tab-'+x).classList.toggle('on', v===x || (x==='sheet' && v==='log')); });
+  ['entry','sheet','graph','options','log'].forEach(x=>{ $(x).classList.toggle('on', v===x); if($('tab-'+x)) $('tab-'+x).classList.toggle('on', v===x || (x==='sheet' && v==='log')); });
   if(v==='log') renderLog();
   if(v==='sheet') render();
+  if(v==='graph') drawGraph();
   if(v==='options'){ drawOptions(); showLinked(); }
   window.scrollTo(0,0);
 }
@@ -931,8 +958,117 @@ function restore(input){
 
 applySettings(); drawWells(); resetForm(); render();
 
+/* ---------- graph ---------- */
+// Each series: key, label, unit group, color
+const GSER = [['wht','WHT','psi','#e4572e'],['int','INT','psi','#f0a202'],['static','STATIC','psi','#8e6bd6'],['spt','SPT','psi','#2a6fdb'],
+  ['chk','CHK','chk','#8a8f98'],['gas','GAS RATE','gas','#17a673'],['water','WATER','water','#00a3c4']];
+const GUNIT = {psi:'psi', chk:'choke', gas:'MCF/D', water:'water'};
+const GRANGES = [['all','All'],['48','48 hr'],['24','24 hr'],['12','12 hr']];
+let gData = null;
+function niceTicks(lo, hi, n){
+  if(lo===hi){ const d = Math.abs(lo)*0.1 || 1; lo -= d; hi += d; }
+  const raw = (hi-lo)/n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw/mag;
+  const step = (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*mag;
+  const a = Math.floor(lo/step)*step, b = Math.ceil(hi/step)*step, t = [];
+  for(let v=a; v<=b+step/2; v+=step) t.push(Math.round(v/step)*step);
+  return {lo:a, hi:b, t, step};
+}
+const fmtTick = (v, step) => step>=1 ? String(Math.round(v)) : v.toFixed(step>=0.1?1:2);
+function drawGraph(){
+  if(!Array.isArray(S.graph)) S.graph = ['gas'];
+  $('gMode').innerHTML = [['overlay','Overlay'],['single','One at a time']].map(([v,l])=>'<button type="button" class="'+(S.graphMode===v?'on':'')+'" onclick="setGraphMode(\''+v+'\')">'+l+'</button>').join('');
+  $('gRange').innerHTML = GRANGES.map(([v,l])=>'<button type="button" class="'+(S.graphRange===v?'on':'')+'" onclick="S.graphRange=\''+v+'\';saveSettings();drawGraph()">'+l+'</button>').join('');
+  const all = sorted(), rates = computeRates(all);
+  let list = all;
+  if(S.graphRange!=='all' && all.length){ const end = stamp(all[all.length-1]), from = end - Number(S.graphRange)*3600000; list = all.filter(r=>stamp(r)>=from); }
+  const val = (r,k) => k==='gas' ? (rates[r.id]==null||!isFinite(rates[r.id]) ? null : rates[r.id]) : num(r[k]);
+  const on = GSER.filter(x=>S.graph.includes(x[0]));
+  // Unit groups: the first two get real axes (left, right); any others are drawn scaled to fit
+  const groups = ['psi','gas','water','chk'].filter(g=>on.some(x=>x[2]===g));
+  $('gChips').innerHTML = GSER.map(([k,l,g,c])=>{
+    const scaled = S.graph.includes(k) && groups.indexOf(g)>1;
+    return '<button type="button" style="--c:'+c+'" class="'+(S.graph.includes(k)?'on':'')+'" onclick="toggleSeries(\''+k+'\')"><i></i>'+l+(scaled?' <em>scaled</em>':'')+'</button>';
+  }).join('');
+  const svg = $('gSvg'), W = svg.clientWidth || 340, H = 300;
+  $('gTip').style.display = 'none';
+  const pts = list.map(r=>({r, t:stamp(r), v:Object.fromEntries(on.map(x=>[x[0], val(r,x[0])]))}));
+  const has = pts.some(p=>on.some(x=>p.v[x[0]]!==null));
+  if(!on.length || !has){
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);
+    svg.innerHTML = '<foreignObject x="0" y="0" width="'+W+'" height="'+H+'"><div xmlns="http://www.w3.org/1999/xhtml" class="gempty">'
+      + (!on.length ? 'Tap a reading above to graph it.' : !all.length ? 'No readings for '+esc(wellNames[well-1])+' yet.' : 'No values to graph for this choice yet.') + '</div></foreignObject>';
+    gData = null; return;
+  }
+  const axes = groups.map(g=>{
+    let lo=Infinity, hi=-Infinity;
+    on.filter(x=>x[2]===g).forEach(x=>pts.forEach(p=>{ const v=p.v[x[0]]; if(v!==null){ lo=Math.min(lo,v); hi=Math.max(hi,v); } }));
+    if(g==='gas' || g==='water') lo = Math.min(lo, 0);
+    return Object.assign({g}, niceTicks(lo, hi, 5));
+  });
+  const L = 44, Rm = groups.length>1 ? 44 : 12, T = 10, B = 40, pw = W-L-Rm, ph = H-T-B;
+  const t0 = pts[0].t, t1 = pts[pts.length-1].t, span = t1-t0;
+  const X = t => span ? L + (t-t0)/span*pw : L + pw/2;
+  const Y = (v, a) => T + ph - (v-a.lo)/(a.hi-a.lo)*ph;
+  let h = '';
+  const a0 = axes[0], a1 = axes[1];
+  a0.t.forEach(v=>{ const y=Y(v,a0); h += '<line class="gl" x1="'+L+'" x2="'+(L+pw)+'" y1="'+y+'" y2="'+y+'"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+fmtTick(v,a0.step)+'</text>'; });
+  if(a1) a1.t.forEach(v=>{ const y=Y(v,a1); h += '<text x="'+(L+pw+6)+'" y="'+(y+4)+'">'+fmtTick(v,a1.step)+'</text>'; });
+  h += '<text x="'+(L-6)+'" y="'+(T+ph+30)+'" text-anchor="end">'+GUNIT[a0.g]+'</text>';
+  if(a1) h += '<text x="'+(L+pw+6)+'" y="'+(T+ph+30)+'">'+GUNIT[a1.g]+'</text>';
+  // time labels
+  const nx = Math.max(2, Math.min(5, Math.floor(pw/80)));
+  const day = d => { const x = new Date(d); return fmtDate(x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate())).slice(0,5); };
+  const hm = d => { const x = new Date(d); return fmtTime(pad(x.getHours())+':'+pad(x.getMinutes())); };
+  for(let i=0;i<(span?nx:1);i++){
+    const t = span ? t0 + span*i/(nx-1) : t0, x = X(t), anchor = !span ? 'middle' : i===0 ? 'start' : i===nx-1 ? 'end' : 'middle';
+    h += '<text x="'+x+'" y="'+(T+ph+16)+'" text-anchor="'+anchor+'">'+(span>86400000 ? day(t)+' ' : '')+hm(t)+'</text>';
+  }
+  // lines
+  on.forEach(([k,l,g,c])=>{
+    const gi = groups.indexOf(g), a = axes[gi];
+    let lo=a.lo, hi=a.hi;
+    if(gi>1){ lo=Infinity; hi=-Infinity; pts.forEach(p=>{ const v=p.v[k]; if(v!==null){ lo=Math.min(lo,v); hi=Math.max(hi,v); } }); if(lo===hi){ lo-=1; hi+=1; } }
+    const yy = v => T + ph - (v-lo)/(hi-lo)*ph;
+    let d = '', pen = false;
+    pts.forEach(p=>{ const v=p.v[k]; if(v===null){ pen=false; return; } d += (pen?'L':'M')+X(p.t).toFixed(1)+' '+yy(v).toFixed(1); pen=true; });
+    h += '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+    if(pts.length<=80) pts.forEach(p=>{ const v=p.v[k]; if(v!==null) h += '<circle cx="'+X(p.t).toFixed(1)+'" cy="'+yy(v).toFixed(1)+'" r="3" fill="'+c+'"/>'; });
+  });
+  h += '<line id="gCur" class="cur" y1="'+T+'" y2="'+(T+ph)+'" x1="0" x2="0" visibility="hidden"/>';
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  svg.innerHTML = h;
+  gData = {pts, on, X, W};
+}
+function graphPoint(ev){
+  if(!gData) return;
+  const box = $('gSvg').getBoundingClientRect(), x = (ev.clientX - box.left) * gData.W / box.width;
+  let best = null, bd = Infinity;
+  gData.pts.forEach(p=>{ const d = Math.abs(gData.X(p.t)-x); if(d<bd){ bd=d; best=p; } });
+  if(!best) return;
+  const cx = gData.X(best.t);
+  $('gCur').setAttribute('x1', cx); $('gCur').setAttribute('x2', cx); $('gCur').setAttribute('visibility', 'visible');
+  const tip = $('gTip');
+  tip.innerHTML = '<b>'+esc(readingLabel(best.r))+'</b>' + gData.on.map(([k,l,g,c])=>{ const v=best.v[k]; return '<div><i style="background:'+c+'"></i>'+l+': '+(v===null?'–':esc(k==='gas'?fmtRate(v):best.r[k]))+(k==='gas'&&isManual(best.r)?'*':'')+'</div>'; }).join('');
+  tip.style.display = 'block';
+  const px = cx * box.width / gData.W, tw = tip.offsetWidth;
+  tip.style.left = Math.max(0, Math.min(box.width - tw, px > box.width/2 ? px - tw - 10 : px + 10)) + 'px';
+}
+function toggleSeries(k){
+  if(S.graphMode==='single') S.graph = [k];
+  else S.graph = S.graph.includes(k) ? S.graph.filter(x=>x!==k) : S.graph.concat([k]);
+  saveSettings(); drawGraph();
+}
+function setGraphMode(m){ S.graphMode = m; if(m==='single' && S.graph.length>1) S.graph = [S.graph[0]]; saveSettings(); drawGraph(); }
+{
+  const g = $('gWrap');
+  g.addEventListener('pointerdown', e=>{ graphPoint(e); });
+  g.addEventListener('pointermove', e=>{ if(e.buttons || e.pointerType==='mouse') graphPoint(e); });
+  const gro = new ResizeObserver(()=>{ if($('graph').classList.contains('on')) drawGraph(); });
+  gro.observe(g);
+}
+
 /* ---------- updates ---------- */
-const APP_VERSION = '2.1', APP_CODE = 12; // keep in step with AndroidManifest versionName/versionCode
+const APP_VERSION = '2.2', APP_CODE = 13; // keep in step with AndroidManifest versionName/versionCode
 const UPDATE_SITE = 'https://johnsonsaisolutions.github.io/flowback-logbook/';
 $('verNum').textContent = $('verNum2').textContent = APP_VERSION;
 async function checkUpdate(){

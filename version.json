@@ -1,6 +1,6 @@
 {
-  "version": "2.1",
-  "code": 12,
+  "version": "2.2",
+  "code": 13,
   "apk": "FlowbackLogbook.apk",
-  "notes": "Seven new color themes in Options (Midnight, Forest & Gold, Graphite & Amber, Arctic, Steel Blue, Crimson Rig, Desert Copper)."
+  "notes": "New GRAPH tab: plot pressures, gas rate and water for each well, overlaid or one at a time."
 }
