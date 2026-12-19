@@ -265,7 +265,9 @@
       <p class="hint" id="dataHint" style="margin:0 0 12px">"Update Excel file" rewrites your linked workbook with every reading for all wells, one tab per well, so it always matches the app. Changes you typed into that file in Excel get replaced. "New Excel file" asks what to name it. Files save to your phone's Downloads folder. A backup holds every well, reading and setting, so you can move to a new phone.</p>
     </div>
     <div class="card" style="margin-top:12px;padding:12px 14px"><button class="btn" style="width:100%" onclick="resetSettings()">Reset settings to default</button></div>
-    <div class="ver">Flowback Logbook 1.9</div>
+    <h3>App</h3>
+    <div class="card"><div class="orow"><div><div class="lbl">Version <span id="verNum"></span></div><div class="sub" id="updSub">Needs signal. Your readings stay on this phone.</div></div><button class="btn" type="button" id="updBtn" onclick="checkUpdate()">Check for updates</button></div></div>
+    <div class="ver">Flowback Logbook <span id="verNum2"></span></div>
   </section>
 </main>
 
@@ -890,6 +892,45 @@ function restore(input){
 }
 
 applySettings(); drawWells(); resetForm(); render();
+
+/* ---------- updates ---------- */
+const APP_VERSION = '2.0', APP_CODE = 11; // keep in step with AndroidManifest versionName/versionCode
+const UPDATE_SITE = 'https://johnsonsaisolutions.github.io/flowback-logbook/';
+$('verNum').textContent = $('verNum2').textContent = APP_VERSION;
+async function checkUpdate(){
+  const btn = $('updBtn'); btn.disabled = true; btn.textContent = 'Checking…';
+  const done = ()=>{ btn.disabled = false; btn.textContent = 'Check for updates'; };
+  let v;
+  try{
+    const base = IS_APK ? UPDATE_SITE : new URL('./', location.href).href;
+    const r = await fetch(base + 'version.json?t=' + Date.now(), {cache:'no-store'});
+    if(!r.ok) throw new Error(r.status);
+    v = await r.json(); v.base = base;
+  }catch(e){ done(); toast("Couldn't reach the update site. Check your signal and try again."); return; }
+  if(!(Number(v.code) > APP_CODE)){ done(); toast("You're on the latest version ("+APP_VERSION+")"); return; }
+  const notes = v.notes ? '<p class="hint" style="margin:8px 0 0">'+esc(v.notes)+'</p>' : '';
+  if(IS_APK){
+    done();
+    $('mTitle').textContent = 'Version '+v.version+' is available';
+    $('mBody').innerHTML = '<div>Download it, then open the file to install it over this app. Your readings are kept.</div>'+notes;
+    setOk('Download', false, ()=>{ closeModal(); const u = v.base + (v.apk || 'FlowbackLogbook.apk');
+      if(Android.openUrl) Android.openUrl(u); else location.href = u; });
+    $('modal').classList.add('on');
+    return;
+  }
+  // Web app: fetch the new files into the offline cache, then reload into them
+  btn.textContent = 'Updating…';
+  toast('Updating to version '+v.version+'…');
+  try{
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if(reg){
+      const swapped = new Promise(res=>{ navigator.serviceWorker.addEventListener('controllerchange', res, {once:true}); setTimeout(res, 8000); });
+      await reg.update();
+      if(reg.installing || reg.waiting) await swapped;
+    }
+  }catch(e){}
+  location.reload();
+}
 
 /* ---------- web app (iPhone / browser) ---------- */
 const INSTALL_KEY = 'prodlog.installhint.v1';
