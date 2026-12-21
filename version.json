@@ -1,6 +1,6 @@
 {
-  "version": "2.2",
-  "code": 13,
+  "version": "2.3",
+  "code": 14,
   "apk": "FlowbackLogbook.apk",
-  "notes": "New GRAPH tab: plot pressures, gas rate and water for each well, overlaid or one at a time."
+  "notes": "Check for updates now downloads and installs the update right in the app, no browser needed."
 }

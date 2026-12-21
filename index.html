@@ -724,7 +724,7 @@ function askClear(){
 }
 
 /* ---------- modal / toast ---------- */
-function setOk(label, danger, fn){ const b=$('mOk'); b.textContent=label; b.className='btn '+(danger?'danger':'primary'); b.onclick=fn; }
+function setOk(label, danger, fn){ const b=$('mOk'); b.disabled=false; b.textContent=label; b.className='btn '+(danger?'danger':'primary'); b.onclick=fn; }
 function confirmBox(title, body, okLabel, danger, fn){
   $('mTitle').textContent=title; $('mBody').textContent=body; setOk(okLabel, danger, fn); $('modal').classList.add('on');
 }
@@ -1068,9 +1068,30 @@ function setGraphMode(m){ S.graphMode = m; if(m==='single' && S.graph.length>1) 
 }
 
 /* ---------- updates ---------- */
-const APP_VERSION = '2.2', APP_CODE = 13; // keep in step with AndroidManifest versionName/versionCode
+const APP_VERSION = '2.3', APP_CODE = 14; // keep in step with AndroidManifest versionName/versionCode
 const UPDATE_SITE = 'https://johnsonsaisolutions.github.io/flowback-logbook/';
 $('verNum').textContent = $('verNum2').textContent = APP_VERSION;
+// Called from the Android side while the update downloads and when it finishes
+function onUpdateProgress(pct, bytes){
+  if(!$('updBar')) return;
+  if(pct >= 0){ $('updBar').style.width = pct+'%'; $('updPct').textContent = 'Downloading… '+pct+'%'; }
+  else $('updPct').textContent = 'Downloading… '+(bytes/1048576).toFixed(1)+' MB';
+}
+function onUpdateDone(ok, info){
+  const b = $('mOk'); if(b){ b.disabled = false; }
+  if(ok){
+    closeModal();
+    toast('Downloaded '+(info ? 'version '+info : 'the update')+'. Tap Update on the installer.');
+    $('updSub').textContent = 'If the installer asks, allow installs from Flowback Logbook, then come back and tap Update.';
+    return;
+  }
+  $('mTitle').textContent = "Update didn't finish";
+  $('mBody').innerHTML = '<div>'+esc(info||'Download failed.')+'</div><div class="hint" style="margin:8px 0 0">Check your signal and try again, or download it in your browser instead.</div>';
+  const u = window.__updUrl;
+  setOk('Try again', false, ()=>{ closeModal(); checkUpdate(); });
+  if(u && Android.openUrl){ $('mBody').insertAdjacentHTML('beforeend','<button class="btn" type="button" style="width:100%;margin-top:10px" onclick="closeModal();Android.openUrl(window.__updUrl)">Open in browser instead</button>'); }
+  $('modal').classList.add('on');
+}
 async function checkUpdate(){
   const btn = $('updBtn'); btn.disabled = true; btn.textContent = 'Checking…';
   const done = ()=>{ btn.disabled = false; btn.textContent = 'Check for updates'; };
@@ -1086,9 +1107,19 @@ async function checkUpdate(){
   if(IS_APK){
     done();
     $('mTitle').textContent = 'Version '+v.version+' is available';
-    $('mBody').innerHTML = '<div>Download it, then open the file to install it over this app. Your readings are kept.</div>'+notes;
-    setOk('Download', false, ()=>{ closeModal(); const u = v.base + (v.apk || 'FlowbackLogbook.apk');
-      if(Android.openUrl) Android.openUrl(u); else location.href = u; });
+    const u = v.base + (v.apk || 'FlowbackLogbook.apk');
+    if(Android.downloadUpdate){
+      $('mBody').innerHTML = '<div>The app downloads it and then opens Android\'s installer. Tap <b>Update</b> there. Your readings are kept.</div>'+notes
+        + '<div id="updProg" style="display:none;margin-top:12px"><div style="height:10px;border-radius:5px;background:var(--line);overflow:hidden"><div id="updBar" style="height:100%;width:0;background:var(--accent);transition:width .2s"></div></div><div class="hint" id="updPct" style="margin:6px 0 0">Starting download…</div></div>';
+      setOk('Download and install', false, ()=>{
+        if(!Android.downloadUpdate(u)){ toast('A download is already running'); return; }
+        $('updProg').style.display = 'block'; $('mOk').disabled = true; $('mOk').textContent = 'Downloading…';
+        window.__updUrl = u;
+      });
+    } else {
+      $('mBody').innerHTML = '<div>Download it, then open the file to install it over this app. Your readings are kept.</div>'+notes;
+      setOk('Download', false, ()=>{ closeModal(); if(Android.openUrl) Android.openUrl(u); else location.href = u; });
+    }
     $('modal').classList.add('on');
     return;
   }
