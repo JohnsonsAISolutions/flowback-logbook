@@ -114,6 +114,19 @@
   .wells button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
   .wells button.add{flex:0 0 auto;min-width:48px;font-size:20px;line-height:1;border-style:dashed;color:var(--muted)}
   .wn{grid-template-columns:28px 1fr auto !important}
+  .msgfill{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  .msgfill label{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:3px;text-transform:uppercase;letter-spacing:.3px}
+  .msgfill input{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px}
+  textarea.msgtext{width:100%;min-height:300px;font-size:15px;line-height:1.35;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font-family:inherit;resize:vertical}
+  .msgbtns{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:10px}
+  .msgbtns .btn.primary{margin:0;font-size:17px;padding:13px}
+  .msgsel{width:100%;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);margin-bottom:4px}
+  .tokens{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .tokens button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;padding:6px 10px;font-size:13px;font-weight:700}
+  .fmtrow{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .fmtrow:last-of-type{border-bottom:0}
+  .fmtrow b{flex:1}
+  .badge{font-size:11px;font-weight:700;background:var(--accent);color:var(--accent-ink);border-radius:9px;padding:2px 7px;margin-left:6px;vertical-align:middle}
   .olist{margin-top:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
   .olist .oi{display:grid;grid-template-columns:28px 1fr 46px 46px;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-bottom:1px solid var(--line);background:var(--card)}
   .olist .oi:last-child{border-bottom:0}
@@ -250,6 +263,7 @@
       <div class="field top" data-k="note"><label for="note">COMMENT</label><textarea id="note" rows="2" maxlength="500" placeholder="Optional"></textarea></div>
       <div id="preview" class="preview"></div>
       <button class="btn primary" id="submitBtn" type="submit">SUBMIT</button>
+      <button class="btn" id="textLastBtn" type="button" style="width:100%;margin-top:8px" onclick="openMsg(null)">Text last reading</button>
       <button class="btn" id="cancelEdit" type="button" style="width:100%;margin-top:8px;display:none" onclick="resetForm()">Cancel edit</button>
       <p class="hint" id="carryHint"></p>
     </form>
@@ -262,6 +276,7 @@
       <button class="btn" onclick="exportXlsx(false)">Export this well</button>
       <button class="btn" id="editBtn" onclick="editSelected()" disabled>Edit row</button>
       <button class="btn danger" id="delBtn" onclick="askDelete()" disabled>Delete row</button>
+      <button class="btn" id="textBtn" onclick="openMsg(selected)" style="grid-column:1 / span 2">Text message</button>
     </div>
     <div class="logbar"><span class="hint" style="margin:0">Tap a row to edit or delete it.</span><button class="link" type="button" onclick="openLog()" id="logBtn">Change log</button></div>
     <div class="wrap"><table id="tbl"></table></div>
@@ -275,6 +290,36 @@
     <div class="gbox card"><div id="gWrap"><svg id="gSvg" role="img" aria-label="Graph of readings"></svg><div class="gtip" id="gTip"></div></div></div>
     <div class="seg" id="gRange" style="margin:10px 0 0"></div>
     <p class="hint" id="gHint">Tap or drag on the graph to see each reading.</p>
+  </section>
+
+  <section id="msg" class="view">
+    <div class="logbar"><button class="btn" type="button" onclick="show(msgBack)">&larr; Back</button><b>Text message</b></div>
+    <div class="card">
+      <div class="hint" id="msgFor" style="margin:0 0 8px"></div>
+      <select class="msgsel" id="msgFmt" onchange="msgFmtId=this.value;buildMsg()"></select>
+      <div class="msgfill" id="msgFill"></div>
+      <textarea class="msgtext" id="msgText" spellcheck="false"></textarea>
+      <div class="msgbtns"><button class="btn primary" type="button" onclick="sendMsg()">Send</button><button class="btn" type="button" onclick="copyMsg()">Copy</button></div>
+      <p class="hint">Send opens your phone's share menu, so pick Messages, WhatsApp or anything else. You can edit the text above before sending. Formats are set up in OPTIONS.</p>
+    </div>
+  </section>
+
+  <section id="fmt" class="view">
+    <div class="logbar"><button class="btn" type="button" onclick="show('options')">&larr; Back</button><b id="fmtTitle">Edit format</b></div>
+    <div class="card">
+      <div class="lbl" style="font-weight:600">Name</div>
+      <input id="fmtName" maxlength="40" style="width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 12px">
+      <div class="lbl" style="font-weight:600">Message</div>
+      <div class="hint" style="margin:2px 0 0">Tap a box below to drop a reading in where your cursor is. Type any other name in braces, like {SAND}, and the text screen gives you a box to fill in.</div>
+      <div class="tokens" id="fmtTokens"></div>
+      <textarea class="msgtext" id="fmtText" spellcheck="false"></textarea>
+      <label class="chk"><input type="checkbox" id="fmtDefault">Use this format first</label>
+      <div class="obtns">
+        <button class="btn primary full" type="button" style="margin:0" onclick="saveFmt()">Save format</button>
+        <button class="btn" type="button" onclick="dupFmt()">Duplicate</button>
+        <button class="btn danger" type="button" onclick="askDelFmt()">Delete</button>
+      </div>
+    </div>
   </section>
 
   <section id="log" class="view">
@@ -305,6 +350,10 @@
       <div class="orow"><div><div class="lbl">Newest reading on top</div><div class="sub">Sheet order only. Gas rates don't change.</div></div><label class="switch"><input type="checkbox" data-bool="newestFirst"><span></span></label></div>
       <div class="orow"><div><div class="lbl">Warn if ACCUM drops</div><div class="sub">Asks before saving a reading lower than the last one.</div></div><label class="switch"><input type="checkbox" data-bool="warnDrop"><span></span></label></div>
     </div>
+
+    <h3>Text messages</h3>
+    <div class="card"><div class="orow stack"><div class="lbl">Message formats</div><div class="sub">Each format is a text layout. The app fills in the reading's numbers.</div><div id="fmtList"></div>
+      <button type="button" class="btn" style="width:100%;margin-top:10px" onclick="editFmt(null)">+ New format</button></div></div>
 
     <h3>Wells</h3>
     <div class="card"><div class="orow stack"><div class="lbl">Wells</div><div class="sub">Rename, add or delete wells. Deleting asks twice.</div><div id="wellNames"></div></div></div>
@@ -626,6 +675,128 @@ function resetSettings(){
   });
 }
 
+/* ---------- text messages ---------- */
+const FMTKEY = 'prodlog.msgformats.v1', MSGXKEY = 'prodlog.msgextra.v1';
+const DEFAULT_FORMAT = {id:'f1', name:'Hourly report', text:
+`{TIME}
+
+🔴{WELL}🔴
+
+Casing (psi)- {CSG}
+Int csg (psi)- {INT}
+Choke (/64) {CHK} POS.
+Static (psi)- {STATIC}
+Gas (MCFD)- {GAS}
+Water (bbls/hr)- {WATER}
+Sand- {SAND}
+WHT- {WHT}
+DST- {DST}
+Water Weight (ppg)- {WATER WEIGHT}
+Chlorides (ppm)- {CHLORIDES}
+{LOAD RECOVERED}% Load Recovered
+H2S (ppm)- {H2S}
+CO2 %- {CO2}
+Comments: {COMMENT}`};
+// Built-in boxes the app fills from the reading
+const MSG_TOKENS = [['TIME','time, 12 hour'],['TIME24','time, 24 hour'],['DATE','date'],['WELL','well name'],['CHK'],['WHT'],['CSG'],['INT'],['STATIC'],['SPT'],['ACCUM'],['GAS','gas rate MCF/D'],['WATER'],['COMMENT']];
+const MSG_KEYS = MSG_TOKENS.map(t=>t[0]);
+let F = (f=>f && Array.isArray(f.list) && f.list.length ? f : {list:[DEFAULT_FORMAT], first:'f1', next:2})(readJSON(FMTKEY));
+let msgExtra = readJSON(MSGXKEY) || {};
+function saveFmts(){ localStorage.setItem(FMTKEY, JSON.stringify(F)); }
+let msgRow = null, msgFmtId = null, msgBack = 'entry';
+const tokenRe = /\{([^{}\n]{1,30})\}/g;
+const tkey = t => t.trim().toUpperCase().replace(/\s+/g,' ');
+function time12(t){ if(!t) return ''; let [h,m] = t.split(':').map(Number); const ap = h<12?'AM':'PM'; h = h%12 || 12; return h+':'+pad(m)+' '+ap; }
+function msgValues(r){
+  const list = sorted(r.well), rates = computeRates(list);
+  return {TIME:time12(r.time), TIME24:r.time, DATE:fmtDate(r.date), WELL:wellName(r.well), CHK:r.chk, WHT:r.wht, CSG:r.csg, INT:r.int,
+    STATIC:r.static, SPT:r.spt, ACCUM:r.accum, GAS:fmtRate(rates[r.id]), WATER:r.water, COMMENT:r.note};
+}
+function customTokens(text){ const out=[]; String(text).replace(tokenRe,(m,t)=>{ const k=tkey(t); if(!MSG_KEYS.includes(k) && !out.includes(k)) out.push(k); return m; }); return out; }
+function openMsg(id){
+  const list = sorted();
+  const r = id!=null ? rows.find(x=>x.id===id) : list[list.length-1];
+  if(!r){ toast('No readings for '+wellName(well)+' yet'); return; }
+  msgRow = r.id;
+  const cur = ['entry','sheet','graph','options'].find(x=>$(x).classList.contains('on'));
+  if(cur) msgBack = cur;
+  msgFmtId = F.first && F.list.some(f=>f.id===F.first) ? F.first : F.list[0].id;
+  $('msgFmt').innerHTML = F.list.map(f=>'<option value="'+f.id+'"'+(f.id===msgFmtId?' selected':'')+'>'+esc(f.name)+'</option>').join('');
+  $('msgFmt').style.display = F.list.length>1 ? '' : 'none';
+  $('msgFor').textContent = wellName(r.well)+' · reading '+readingLabel(r);
+  show('msg'); buildMsg();
+}
+function buildMsg(){
+  const r = rows.find(x=>x.id===msgRow); if(!r) return;
+  const f = F.list.find(x=>x.id===msgFmtId) || F.list[0];
+  const extra = msgExtra[r.well] || {};
+  const cust = customTokens(f.text);
+  $('msgFill').innerHTML = cust.map(k=>'<div><label>'+esc(k)+'</label><input data-k="'+esc(k)+'" value="'+esc(extra[k]??'')+'" inputmode="text"></div>').join('');
+  $('msgFill').style.display = cust.length ? '' : 'none';
+  $('msgFill').querySelectorAll('input').forEach(inp=> inp.oninput = ()=>{
+    (msgExtra[r.well] = msgExtra[r.well] || {})[inp.dataset.k] = inp.value; localStorage.setItem(MSGXKEY, JSON.stringify(msgExtra)); fillMsg();
+  });
+  fillMsg();
+}
+function fillMsg(){
+  const r = rows.find(x=>x.id===msgRow), f = F.list.find(x=>x.id===msgFmtId) || F.list[0];
+  const vals = msgValues(r), extra = msgExtra[r.well] || {};
+  $('msgText').value = f.text.replace(tokenRe, (m,t)=>{ const k = tkey(t); const v = MSG_KEYS.includes(k) ? vals[k] : extra[k]; return v==null ? '' : String(v); });
+}
+function sendMsg(){
+  const t = $('msgText').value;
+  if(window.Android && Android.shareText){ Android.shareText(t); return; }
+  if(navigator.share){ navigator.share({text:t}).catch(e=>{ if(!(e && e.name==='AbortError')) copyMsg(); }); return; }
+  location.href = 'sms:?&body='+encodeURIComponent(t);
+}
+function copyMsg(){
+  const t = $('msgText').value;
+  if(window.Android && Android.copyText){ Android.copyText(t); toast('Copied. Paste it into your text.'); return; }
+  const done = ()=>toast('Copied. Paste it into your text.');
+  if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, ()=>legacyCopy(t, done));
+  else legacyCopy(t, done);
+}
+function legacyCopy(t, done){ const a=$('msgText'); a.focus(); a.select(); try{ document.execCommand('copy'); done(); }catch(e){ toast('Select the text and copy it'); } }
+// ----- format editor -----
+let fmtEditing = null;
+function drawFmtList(){
+  $('fmtList').innerHTML = F.list.map(f=>'<div class="fmtrow"><b>'+esc(f.name)+(f.id===F.first?'<span class="badge">First</span>':'')+'</b><button class="btn" type="button" style="padding:9px 14px;font-size:14px" onclick="editFmt(\''+f.id+'\')">Edit</button></div>').join('');
+}
+function editFmt(id){
+  const f = id ? F.list.find(x=>x.id===id) : null;
+  fmtEditing = f ? f.id : null;
+  $('fmtTitle').textContent = f ? 'Edit format' : 'New format';
+  $('fmtName').value = f ? f.name : 'Format '+(F.list.length+1);
+  $('fmtText').value = f ? f.text : '{TIME}\n{WELL}\n\nGas (MCFD)- {GAS}\nComments: {COMMENT}';
+  $('fmtDefault').checked = f ? F.first===f.id : false;
+  $('fmtTokens').innerHTML = MSG_TOKENS.map(([k,d])=>'<button type="button" title="'+(d||k)+'" onclick="insertToken(\''+k+'\')">'+k+'</button>').join('');
+  show('fmt');
+}
+function insertToken(k){
+  const a = $('fmtText'), s0 = a.selectionStart ?? a.value.length, s1 = a.selectionEnd ?? s0, ins = '{'+k+'}';
+  a.value = a.value.slice(0,s0) + ins + a.value.slice(s1); a.focus(); a.selectionStart = a.selectionEnd = s0 + ins.length;
+}
+function saveFmt(){
+  const name = $('fmtName').value.trim() || 'Format', text = $('fmtText').value;
+  if(!text.trim()){ toast('Type the message layout first'); return; }
+  let f = F.list.find(x=>x.id===fmtEditing);
+  if(f){ f.name = name; f.text = text; } else { f = {id:'f'+(F.next++), name, text}; F.list.push(f); fmtEditing = f.id; }
+  if($('fmtDefault').checked) F.first = f.id; else if(F.first===f.id) F.first = F.list[0].id;
+  saveFmts(); toast('Saved '+name); show('options');
+}
+function dupFmt(){
+  const f = {id:'f'+(F.next++), name:($('fmtName').value.trim()||'Format')+' copy', text:$('fmtText').value};
+  F.list.push(f); saveFmts(); editFmt(f.id); toast('Made a copy. You are editing the copy now.');
+}
+function askDelFmt(){
+  const f = F.list.find(x=>x.id===fmtEditing);
+  if(!f){ show('options'); return; }
+  if(F.list.length<=1){ toast('Keep at least one format. Edit this one instead.'); return; }
+  confirmBox('Delete '+f.name+'?', 'This removes the format. Your readings are not affected.', 'Delete', true, ()=>{
+    F.list = F.list.filter(x=>x.id!==f.id); if(F.first===f.id) F.first = F.list[0].id; saveFmts(); closeModal(); show('options'); toast('Deleted '+f.name);
+  });
+}
+
 /* ---------- wells ---------- */
 function drawWells(){
   ['wellsEntry','wellsSheet','wellsGraph'].forEach(id=>{
@@ -842,10 +1013,11 @@ function closeModal(){ $('modal').classList.remove('on'); }
 let tt; function toast(m){ const el=$('toast'); el.textContent=m; el.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>el.classList.remove('show'),2600); }
 
 function show(v){
-  ['entry','sheet','graph','options','log'].forEach(x=>{ $(x).classList.toggle('on', v===x); if($('tab-'+x)) $('tab-'+x).classList.toggle('on', v===x || (x==='sheet' && v==='log')); });
+  ['entry','sheet','graph','options','log','msg','fmt'].forEach(x=>{ $(x).classList.toggle('on', v===x); if($('tab-'+x)) $('tab-'+x).classList.toggle('on', v===x || (x==='sheet' && v==='log') || (x==='options' && v==='fmt') || (x===msgBack && v==='msg')); });
   if(v==='log') renderLog();
   if(v==='sheet') render();
   if(v==='graph') drawGraph();
+  if(v==='options') drawFmtList();
   if(v==='options'){ drawOptions(); showLinked(); }
   window.scrollTo(0,0);
 }
@@ -1047,7 +1219,7 @@ function showLinked(){
   $('linkedInfo').textContent = n ? 'Linked file: '+n : 'No linked file yet. The first update makes a new one in Downloads.';
 }
 function backup(){
-  const data = JSON.stringify({app:'production-logger', version:1, saved:new Date().toISOString(), rows, wells:W, wellNames:W.list.map(x=>x.name), settings:S, changeLog}, null, 1);
+  const data = JSON.stringify({app:'production-logger', version:1, saved:new Date().toISOString(), rows, wells:W, wellNames:W.list.map(x=>x.name), settings:S, changeLog, msgFormats:F, msgExtra}, null, 1);
   saveBytes('Flowback_Logbook_backup_'+stampName()+'.json', new TextEncoder().encode(data), 'application/json');
 }
 function restore(input){
@@ -1067,6 +1239,8 @@ function restore(input){
       W.next = Math.max(W.next||1, ...W.list.map(x=>x.id+1));
       if(!wellIds().includes(well)){ well = W.list[0].id; localStorage.setItem(CURKEY, well); }
       if(d.settings) S = Object.assign({}, DEFAULTS, d.settings);
+      if(d.msgFormats && Array.isArray(d.msgFormats.list) && d.msgFormats.list.length){ F = d.msgFormats; saveFmts(); }
+      if(d.msgExtra){ msgExtra = d.msgExtra; localStorage.setItem(MSGXKEY, JSON.stringify(msgExtra)); }
       save(); saveWells(); saveSettings(); applySettings(); drawWells(); drawOptions(); resetForm(); render(); closeModal();
       toast('Backup restored');
     });
@@ -1186,7 +1360,7 @@ function setGraphMode(m){ S.graphMode = m; if(m==='single' && S.graph.length>1) 
 }
 
 /* ---------- updates ---------- */
-const APP_VERSION = '2.6', APP_CODE = 17; // keep in step with AndroidManifest versionName/versionCode
+const APP_VERSION = '2.7', APP_CODE = 18; // keep in step with AndroidManifest versionName/versionCode
 const UPDATE_SITE = 'https://johnsonsaisolutions.github.io/flowback-logbook/';
 $('verNum').textContent = $('verNum2').textContent = APP_VERSION;
 // Called from the Android side while the update downloads and when it finishes

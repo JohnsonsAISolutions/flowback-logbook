@@ -1,6 +1,6 @@
 {
-  "version": "2.6",
-  "code": 17,
+  "version": "2.7",
+  "code": 18,
   "apk": "FlowbackLogbook.apk",
-  "notes": "New CSG (casing pressure) line. Rearrange the entry lines and the sheet/Excel columns in OPTIONS."
+  "notes": "Text a reading: fills your report format and opens the share menu. Make your own formats in OPTIONS."
 }
