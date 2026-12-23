@@ -1,6 +1,6 @@
 {
-  "version": "2.5",
-  "code": 16,
+  "version": "2.6",
+  "code": 17,
   "apk": "FlowbackLogbook.apk",
-  "notes": "Wells: start with one and add as many as you need with the + button. Deleting a well asks twice."
+  "notes": "New CSG (casing pressure) line. Rearrange the entry lines and the sheet/Excel columns in OPTIONS."
 }

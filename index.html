@@ -114,6 +114,14 @@
   .wells button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
   .wells button.add{flex:0 0 auto;min-width:48px;font-size:20px;line-height:1;border-style:dashed;color:var(--muted)}
   .wn{grid-template-columns:28px 1fr auto !important}
+  .olist{margin-top:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .olist .oi{display:grid;grid-template-columns:28px 1fr 46px 46px;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+  .olist .oi:last-child{border-bottom:0}
+  .olist .oi span{color:var(--muted);font-weight:700;font-size:13px}
+  .olist .oi b{font-size:15px}
+  .olist .oi button{border:0;background:var(--head);color:var(--ink);border-radius:6px;height:38px;font-size:16px;font-weight:700}
+  .olist .oi button:disabled{opacity:.3}
+  .olist .reset{display:block;width:100%;border:0;background:none;color:var(--accent);font-weight:600;padding:9px;font-size:14px}
   .wn .del{border:0;background:var(--danger-bg);color:var(--danger);border-radius:8px;padding:9px 12px;font-weight:700;font-size:14px}
   .wellhead{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px}
   .wellhead b{font-size:16px}
@@ -229,16 +237,17 @@
           <button type="button" class="btn" onclick="setNow()">Now</button>
         </div>
       </div>
-      <div class="field"><label for="chk">CHK</label><input id="chk" inputmode="decimal"></div>
-      <div class="field"><label for="wht">WHT</label><input id="wht" inputmode="decimal"></div>
-      <div class="field"><label for="int">INT</label><input id="int" inputmode="decimal"></div>
-      <div class="field"><label for="static">STATIC</label><input id="static" inputmode="decimal"></div>
-      <div class="field"><label for="spt">SPT</label><input id="spt" inputmode="decimal"></div>
-      <div class="field"><label for="accum">ACCUM</label><input id="accum" inputmode="decimal" oninput="previewRate()"></div>
-      <div class="field"><label for="water">WATER</label><input id="water" inputmode="decimal"></div>
-      <div class="field"><label for="gas">GAS RATE</label><input id="gas" inputmode="decimal" placeholder="Auto" oninput="previewRate()">
+      <div class="field" data-k="chk"><label for="chk">CHK</label><input id="chk" inputmode="decimal"></div>
+      <div class="field" data-k="wht"><label for="wht">WHT</label><input id="wht" inputmode="decimal"></div>
+      <div class="field" data-k="csg"><label for="csg">CSG</label><input id="csg" inputmode="decimal"></div>
+      <div class="field" data-k="int"><label for="int">INT</label><input id="int" inputmode="decimal"></div>
+      <div class="field" data-k="static"><label for="static">STATIC</label><input id="static" inputmode="decimal"></div>
+      <div class="field" data-k="spt"><label for="spt">SPT</label><input id="spt" inputmode="decimal"></div>
+      <div class="field" data-k="accum"><label for="accum">ACCUM</label><input id="accum" inputmode="decimal" oninput="previewRate()"></div>
+      <div class="field" data-k="water"><label for="water">WATER</label><input id="water" inputmode="decimal"></div>
+      <div class="field" data-k="gas"><label for="gas">GAS RATE</label><input id="gas" inputmode="decimal" placeholder="Auto" oninput="previewRate()">
         <div class="sub2">Leave blank to calculate from ACCUM. Type a rate to use yours instead.</div></div>
-      <div class="field top"><label for="note">COMMENT</label><textarea id="note" rows="2" maxlength="500" placeholder="Optional"></textarea></div>
+      <div class="field top" data-k="note"><label for="note">COMMENT</label><textarea id="note" rows="2" maxlength="500" placeholder="Optional"></textarea></div>
       <div id="preview" class="preview"></div>
       <button class="btn primary" id="submitBtn" type="submit">SUBMIT</button>
       <button class="btn" id="cancelEdit" type="button" style="width:100%;margin-top:8px;display:none" onclick="resetForm()">Cancel edit</button>
@@ -287,6 +296,8 @@
 
     <h3>Readings</h3>
     <div class="card">
+      <div class="orow stack"><div class="lbl">Entry line order</div><div class="sub">Use the arrows to move a line up or down on the ENTRY tab. TIME stays at the top.</div><div class="olist" id="entryOrderList"></div></div>
+      <div class="orow stack"><div class="lbl">Sheet and Excel column order</div><div class="sub">DATE and TIME stay first.</div><div class="olist" id="sheetOrderList"></div></div>
       <div class="orow stack"><div class="lbl">Carry over from last reading</div><div class="sub">These boxes fill in from the well's last reading so you only change what moved.</div><div class="chips" id="carry"></div></div>
       <div class="orow stack"><div class="lbl">Gas rate decimals</div><div class="seg" data-opt="decimals"></div></div>
       <div class="orow stack"><div class="lbl">Time format on sheet</div><div class="seg" data-opt="timeFmt"></div></div>
@@ -339,14 +350,28 @@ const STANDALONE = !!navigator.standalone || !!(window.matchMedia && matchMedia(
 if(IS_IOS) document.documentElement.classList.add('ios');
 const pad = n => String(n).padStart(2,'0');
 const LASTX = 'prodlog.lastxlsx.v1', LOGKEY = 'prodlog.changelog.v1', LTKEY = 'prodlog.lasttime.v1', KEY = 'prodlog.rows.v1', WKEY = 'prodlog.wells.v1', WKEY2 = 'prodlog.wells.v2', CURKEY = 'prodlog.curwell.v1', SKEY = 'prodlog.settings.v1';
-const COLS = ['chk','wht','int','static','spt','accum','water'];
-const PRE = COLS.slice(0,6); // columns before GAS RATE; WATER comes after it
+const COLS = ['chk','wht','csg','int','static','spt','accum','water'];
 const EXTRA = ['gas','note']; // hand-entered gas rate (overrides the calculated one) and comment
 const FORM = COLS.concat(EXTRA);
-const LABELS = {chk:'CHK',wht:'WHT',int:'INT',static:'STATIC',spt:'SPT',accum:'ACCUM',water:'WATER'};
+const LABELS = {chk:'CHK',wht:'WHT',csg:'CSG',int:'INT',static:'STATIC',spt:'SPT',accum:'ACCUM',water:'WATER'};
 const DEFAULT_WELLS = ['Well 1','Well 2','Well 3','Well 4','Well 5'];
 const DEFAULTS = {graph:['gas'], graphMode:'overlay', graphRange:'all', theme:'system', palette:'classic', accent:'#0b6e4f', zoom:1, sheetSize:13, density:7, decimals:1,
-  timeFmt:'24', dateFmt:'mdy', fileName:'Flowback log', fileDate:true, newestFirst:false, warnDrop:true, keepOn:false, carry:['chk']};
+  timeFmt:'24', dateFmt:'mdy', fileName:'Flowback log', fileDate:true, newestFirst:false, warnDrop:true, keepOn:false, carry:['chk'],
+  // order of the entry lines and of the sheet/Excel columns; both can be rearranged in OPTIONS
+  entryOrder:['chk','wht','csg','int','static','spt','accum','water','gas','note'],
+  sheetOrder:['chk','wht','csg','int','static','spt','accum','gas','water','note']};
+const ORDER_LABELS = {chk:'CHK',wht:'WHT',csg:'CSG',int:'INT',static:'STATIC',spt:'SPT',accum:'ACCUM',water:'WATER',gas:'GAS RATE',note:'COMMENT'};
+// Keep each saved order complete: new lines (like CSG) slot in where the default puts them
+function normOrder(saved, def){
+  const out = (Array.isArray(saved) ? saved : []).filter((k,i,a)=>def.includes(k) && a.indexOf(k)===i);
+  def.forEach((k,i)=>{ if(!out.includes(k)){ const prev = def.slice(0,i).reverse().find(x=>out.includes(x)); out.splice(prev ? out.indexOf(prev)+1 : 0, 0, k); } });
+  return out;
+}
+function normOrders(){ S.entryOrder = normOrder(S.entryOrder, DEFAULTS.entryOrder); S.sheetOrder = normOrder(S.sheetOrder, DEFAULTS.sheetOrder); }
+function applyEntryOrder(){
+  const f = $('f'), anchor = $('preview');
+  S.entryOrder.forEach(k=>{ const el = f.querySelector('.field[data-k="'+k+'"]'); if(el) f.insertBefore(el, anchor); });
+}
 // [key, name, swatch background, light accent, dark accent]
 const PALS = [['classic','Classic','#f4f5f7','#0b6e4f','#0b6e4f'],['midnight','Midnight','#0a1322','#13294b','#7ed957'],['forest','Forest & Gold','#0b130f','#1e5b3a','#d9b44a'],
   ['graphite','Graphite & Amber','#0f0f10','#d9720b','#ffa22b'],['arctic','Arctic','#f1f6f9','#0e8a8c','#3cc8ca'],['steel','Steel Blue','#0b0f16','#2563eb','#4f9dff'],
@@ -432,6 +457,7 @@ const wellRows = w => rows.filter(r=>r.well===(w||well));
 /* ---------- settings ---------- */
 const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 function applySettings(){
+  normOrders(); applyEntryOrder();
   const root = document.documentElement;
   const sysDark = (window.Android && Android.isNight) ? Android.isNight() : (!!darkMQ && darkMQ.matches);
   const dark = S.theme==='dark' || (S.theme==='system' && sysDark);
@@ -529,6 +555,7 @@ function drawOptions(){
     + (custom ? '<button type="button" class="on" style="background:'+S.accent+'" onclick="openPicker()" aria-label="custom"></button>' : '')
     + '<button type="button" class="wheel" onclick="openPicker()" aria-label="Pick any color"></button>';
   $('accentHex').textContent = 'Current: '+curAccent().toUpperCase()+(S.accent?'':' (theme color)')+'. Tap the rainbow circle for a color wheel or hex code.';
+  drawOrderList('entryOrder'); drawOrderList('sheetOrder');
   $('carry').innerHTML = COLS.filter(c=>c!=='accum').map(c=>'<label><input type="checkbox" '+(S.carry.includes(c)?'checked':'')+' onchange="toggleCarry(\''+c+'\',this.checked)">'+LABELS[c]+'</label>').join('');
   document.querySelectorAll('[data-bool]').forEach(el=>{
     const k = el.dataset.bool; el.checked = !!S[k];
@@ -538,6 +565,18 @@ function drawOptions(){
       + (W.list.length>1 ? '<button type="button" class="del" onclick="askDeleteWell('+w.id+')">Delete</button>' : '<span></span>') + '</div>').join('')
     + '<button type="button" class="btn" style="width:100%;margin-top:10px" onclick="addWell()">+ Add well</button>';
 }
+function drawOrderList(key){
+  const list = S[key], el = $(key+'List');
+  el.innerHTML = list.map((k,i)=>'<div class="oi"><span>'+(i+1)+'</span><b>'+ORDER_LABELS[k]+'</b>'
+    + '<button type="button" aria-label="Move up" '+(i===0?'disabled':'')+' onclick="moveOrder(\''+key+'\','+i+',-1)">&#9650;</button>'
+    + '<button type="button" aria-label="Move down" '+(i===list.length-1?'disabled':'')+' onclick="moveOrder(\''+key+'\','+i+',1)">&#9660;</button></div>').join('')
+    + '<button type="button" class="reset" onclick="resetOrder(\''+key+'\')">Reset to default order</button>';
+}
+function moveOrder(key, i, d){
+  const a = S[key].slice(), j = i+d; if(j<0 || j>=a.length) return;
+  [a[i],a[j]] = [a[j],a[i]]; S[key] = a; saveSettings(); applyEntryOrder(); drawOrderList(key); render();
+}
+function resetOrder(key){ S[key] = DEFAULTS[key].slice(); saveSettings(); applyEntryOrder(); drawOrderList(key); render(); toast('Order reset'); }
 function setAccent(c){ S.accent=c; saveSettings(); applySettings(); drawOptions(); }
 // A color theme brings its own accent; Classic goes back to the original green
 function setPalette(k){ S.palette=k; S.accent = k==='classic' ? DEFAULTS.accent : null; saveSettings(); applySettings(); drawOptions(); }
@@ -752,14 +791,16 @@ function render(){
   const list = sorted(), rates = computeRates(list), t = $('tbl');
   const nums = new Map(list.map((r,i)=>[r.id,i+1]));
   const shown = S.newestFirst ? list.slice().reverse() : list;
-  let h = '<thead><tr><th class="rn">#</th><th>DATE</th><th>TIME</th><th>CHK</th><th>WHT</th><th>INT</th><th>STATIC</th><th>SPT</th><th>ACCUM</th><th class="gas">GAS RATE<br>MCF/D</th><th>WATER</th><th>COMMENT</th></tr></thead><tbody>';
-  if(!list.length) h += '<tr><td colspan="12" class="empty">No readings for '+esc(wellName(well))+' yet. Submit one on the ENTRY tab.</td></tr>';
+  const SO = S.sheetOrder;
+  const th = k => k==='gas' ? '<th class="gas">GAS RATE<br>MCF/D</th>' : k==='note' ? '<th>COMMENT</th>' : '<th>'+LABELS[k]+'</th>';
+  let h = '<thead><tr><th class="rn">#</th><th>DATE</th><th>TIME</th>'+SO.map(th).join('')+'</tr></thead><tbody>';
+  if(!list.length) h += '<tr><td colspan="'+(SO.length+3)+'" class="empty">No readings for '+esc(wellName(well))+' yet. Submit one on the ENTRY tab.</td></tr>';
   shown.forEach(r=>{
     const g = rates[r.id];
     h += '<tr'+(r.id===selected?' class="sel"':'')+' onclick="pick('+r.id+')"><td class="rn">'+nums.get(r.id)+'</td>'
       + '<td class="l">'+fmtDate(r.date)+'</td><td>'+esc(fmtTime(r.time))+'</td>'
-      + PRE.map(c=>'<td>'+esc(r[c])+'</td>').join('')
-      + '<td class="gas'+(g<0?' neg':'')+(isManual(r)?' man':'')+'">'+fmtRate(g)+'</td><td>'+esc(r.water)+'</td><td class="note">'+esc(r.note)+'</td></tr>';
+      + SO.map(k=> k==='gas' ? '<td class="gas'+(g<0?' neg':'')+(isManual(r)?' man':'')+'">'+fmtRate(g)+'</td>'
+          : k==='note' ? '<td class="note">'+esc(r.note)+'</td>' : '<td>'+esc(r[k])+'</td>').join('') + '</tr>';
   });
   t.innerHTML = h + '</tbody>';
   $('editBtn').disabled = $('delBtn').disabled = selected===null;
@@ -865,15 +906,18 @@ function xcell(r,c,v,style){
 function decStyle(v){ const m = String(v??'').trim().match(/\.(\d+)$/); return 4 + Math.min(m ? m[1].length : 0, 3); }
 function sheetXml(w){
   const list = sorted(w), rates = computeRates(list);
-  const head = ['DATE','TIME','CHK','WHT','INT','STATIC','SPT','ACCUM','GAS RATE\nMCF/D','WATER','COMMENT'];
+  const SO = S.sheetOrder;
+  const head = ['DATE','TIME'].concat(SO.map(k=> k==='gas' ? 'GAS RATE\nMCF/D' : ORDER_LABELS[k]));
+  const colW = k => k==='note' ? 40 : k==='gas' ? 12 : 10;
   let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
     + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-    + '<cols><col min="1" max="1" width="12" customWidth="1"/><col min="2" max="8" width="10" customWidth="1"/><col min="9" max="9" width="12" customWidth="1"/><col min="10" max="10" width="10" customWidth="1"/><col min="11" max="11" width="40" customWidth="1"/></cols><sheetData>';
+    + '<cols><col min="1" max="1" width="12" customWidth="1"/><col min="2" max="2" width="10" customWidth="1"/>' + SO.map((k,j)=>'<col min="'+(j+3)+'" max="'+(j+3)+'" width="'+colW(k)+'" customWidth="1"/>').join('') + '</cols><sheetData>';
   x += '<row r="1" ht="30" customHeight="1">'+head.map((h,i)=>xcell(1,i,h,1)).join('')+'</row>';
   list.forEach((r,i)=>{
     const g = rates[r.id], gv = g===null||!isFinite(g) ? '' : Number(g.toFixed(S.decimals));
     x += '<row r="'+(i+2)+'">'+xcell(i+2,0,fmtDate(r.date),3)+xcell(i+2,1,fmtTime(r.time),3)
-      + PRE.map((c,j)=>xcell(i+2,j+2,r[c],decStyle(r[c]))).join('') + (isManual(r) ? xcell(i+2,8,num(r.gas),decStyle(r.gas)) : xcell(i+2,8,gv,2)) + xcell(i+2,9,r.water,decStyle(r.water)) + xcell(i+2,10,r.note?String(r.note):'',3) + '</row>';
+      + SO.map((k,j)=> k==='gas' ? (isManual(r) ? xcell(i+2,j+2,num(r.gas),decStyle(r.gas)) : xcell(i+2,j+2,gv,2))
+          : k==='note' ? xcell(i+2,j+2,r.note?String(r.note):'',3) : xcell(i+2,j+2,r[k],decStyle(r[k]))).join('') + '</row>';
   });
   return x + '</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
 }
@@ -1034,7 +1078,7 @@ applySettings(); drawWells(); resetForm(); render();
 
 /* ---------- graph ---------- */
 // Each series: key, label, unit group, color
-const GSER = [['wht','WHT','psi','#e4572e'],['int','INT','psi','#f0a202'],['static','STATIC','psi','#8e6bd6'],['spt','SPT','psi','#2a6fdb'],
+const GSER = [['wht','WHT','psi','#e4572e'],['csg','CSG','psi','#d6336c'],['int','INT','psi','#f0a202'],['static','STATIC','psi','#8e6bd6'],['spt','SPT','psi','#2a6fdb'],
   ['chk','CHK','chk','#8a8f98'],['gas','GAS RATE','gas','#17a673'],['water','WATER','water','#00a3c4']];
 const GUNIT = {psi:'psi', chk:'choke', gas:'MCF/D', water:'water'};
 const GRANGES = [['all','All'],['48','48 hr'],['24','24 hr'],['12','12 hr']];
@@ -1142,7 +1186,7 @@ function setGraphMode(m){ S.graphMode = m; if(m==='single' && S.graph.length>1) 
 }
 
 /* ---------- updates ---------- */
-const APP_VERSION = '2.5', APP_CODE = 16; // keep in step with AndroidManifest versionName/versionCode
+const APP_VERSION = '2.6', APP_CODE = 17; // keep in step with AndroidManifest versionName/versionCode
 const UPDATE_SITE = 'https://johnsonsaisolutions.github.io/flowback-logbook/';
 $('verNum').textContent = $('verNum2').textContent = APP_VERSION;
 // Called from the Android side while the update downloads and when it finishes
