@@ -107,10 +107,14 @@
   .modal .row{display:flex;gap:8px;margin-top:14px}
   .modal .row .btn{flex:1;width:auto;margin:0;font-size:16px;padding:12px}
   .modal input{width:100%;font-size:18px;padding:11px 12px;border:1px solid var(--line);border-radius:8px}
-  .wells{display:flex;gap:6px;margin-bottom:12px}
-  .wells button{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);
+  .wells{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto;scrollbar-width:none}
+  .wells::-webkit-scrollbar{display:none}
+  .wells button{flex:1 0 auto;min-width:64px;max-width:46%;border:1px solid var(--line);background:var(--card);color:var(--ink);
     border-radius:8px;padding:10px 4px;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .wells button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .wells button.add{flex:0 0 auto;min-width:48px;font-size:20px;line-height:1;border-style:dashed;color:var(--muted)}
+  .wn{grid-template-columns:28px 1fr auto !important}
+  .wn .del{border:0;background:var(--danger-bg);color:var(--danger);border-radius:8px;padding:9px 12px;font-weight:700;font-size:14px}
   .wellhead{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px}
   .wellhead b{font-size:16px}
   .link{background:none;border:0;color:var(--accent);font-weight:600;font-size:14px;padding:4px}
@@ -292,7 +296,7 @@
     </div>
 
     <h3>Wells</h3>
-    <div class="card"><div class="orow stack"><div class="lbl">Well names</div><div id="wellNames"></div></div></div>
+    <div class="card"><div class="orow stack"><div class="lbl">Wells</div><div class="sub">Rename, add or delete wells. Deleting asks twice.</div><div id="wellNames"></div></div></div>
 
     <h3>Phone</h3>
     <div class="card">
@@ -334,7 +338,7 @@ const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfo
 const STANDALONE = !!navigator.standalone || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
 if(IS_IOS) document.documentElement.classList.add('ios');
 const pad = n => String(n).padStart(2,'0');
-const LASTX = 'prodlog.lastxlsx.v1', LOGKEY = 'prodlog.changelog.v1', LTKEY = 'prodlog.lasttime.v1', KEY = 'prodlog.rows.v1', WKEY = 'prodlog.wells.v1', CURKEY = 'prodlog.curwell.v1', SKEY = 'prodlog.settings.v1';
+const LASTX = 'prodlog.lastxlsx.v1', LOGKEY = 'prodlog.changelog.v1', LTKEY = 'prodlog.lasttime.v1', KEY = 'prodlog.rows.v1', WKEY = 'prodlog.wells.v1', WKEY2 = 'prodlog.wells.v2', CURKEY = 'prodlog.curwell.v1', SKEY = 'prodlog.settings.v1';
 const COLS = ['chk','wht','int','static','spt','accum','water'];
 const PRE = COLS.slice(0,6); // columns before GAS RATE; WATER comes after it
 const EXTRA = ['gas','note']; // hand-entered gas rate (overrides the calculated one) and comment
@@ -366,9 +370,31 @@ const STRING_OPTS = ['theme','timeFmt','dateFmt'];
 function readJSON(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }
 let rows = readJSON(KEY) || [];
 rows.forEach(r=>{ if(!r.well) r.well = 1; });
-let wellNames = (w=>Array.isArray(w)&&w.length===5 ? w : DEFAULT_WELLS.slice())(readJSON(WKEY));
+// Wells: a list you can add to and delete from. Each well keeps a fixed id that its readings point at.
+// Old versions always had 5 wells; on upgrade keep the ones with readings or a custom name (at least one).
+function migrateWells(names, rs){
+  const ids = new Set(rs.map(r=>r.well));
+  const list = [];
+  (Array.isArray(names) ? names : DEFAULT_WELLS).forEach((n,i)=>{ const id=i+1; if(ids.has(id) || (n && n!==DEFAULT_WELLS[i])) list.push({id, name:n||DEFAULT_WELLS[i]}); });
+  if(!list.length) list.push({id:1, name:'Well 1'});
+  return list;
+}
+function loadWells(){
+  const w = readJSON(WKEY2);
+  if(w && Array.isArray(w.list) && w.list.length) return w;
+  const list = migrateWells(readJSON(WKEY), rows);
+  return {list, gone:{}, next: Math.max(...list.map(x=>x.id)) + 1};
+}
+let W = loadWells();
+// any reading pointing at a well that isn't listed gets its well back, so nothing is hidden
+rows.forEach(r=>{ if(!W.list.some(x=>x.id===r.well)){ W.list.push({id:r.well, name:(W.gone&&W.gone[r.well])||('Well '+r.well)}); } });
+W.list.sort((a,b)=>a.id-b.id); W.next = Math.max(W.next||1, ...W.list.map(x=>x.id+1));
+W.gone = W.gone || {};
+const wellIds = ()=> W.list.map(x=>x.id);
+function wellName(id){ const w = W.list.find(x=>x.id===id); return w ? w.name : (W.gone[id] ? W.gone[id]+' (deleted)' : 'Well '+id); }
 let S = Object.assign({}, DEFAULTS, readJSON(SKEY) || {});
-let well = Number(localStorage.getItem(CURKEY)) || 1;
+let well = Number(localStorage.getItem(CURKEY)) || 0;
+if(!wellIds().includes(well)) well = W.list[0].id;
 let selected = null;
 let changeLog = readJSON(LOGKEY) || [];
 let logAll = false;
@@ -380,15 +406,15 @@ const FIELD_LABELS = Object.assign({date:'DATE', time:'TIME', gas:'GAS RATE', no
 function readingLabel(r){ return r ? fmtDate(r.date)+' '+fmtTime(r.time) : ''; }
 function whenLabel(iso){ const d=new Date(iso); return fmtDate(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()))+' '+fmtTime(pad(d.getHours())+':'+pad(d.getMinutes())); }
 function showVal(f,v){ if(v===''||v==null) return '(blank)'; return f==='date' ? fmtDate(v) : f==='time' ? fmtTime(v) : v; }
-const ACTION_TEXT = {edit:'Edited reading', delete:'Deleted reading', clear:'Deleted all readings', restore:'Restored backup'};
+const ACTION_TEXT = {edit:'Edited reading', delete:'Deleted reading', clear:'Deleted all readings', restore:'Restored backup', addwell:'Added well', deletewell:'Deleted well'};
 function openLog(){ show('log'); }
 function renderLog(){
-  $('logScope').innerHTML = [[false, esc(wellNames[well-1])],[true,'All wells']].map(([v,l])=>'<button type="button" class="'+(logAll===v?'on':'')+'" onclick="logAll='+v+';renderLog()">'+l+'</button>').join('');
+  $('logScope').innerHTML = [[false, esc(wellName(well))],[true,'All wells']].map(([v,l])=>'<button type="button" class="'+(logAll===v?'on':'')+'" onclick="logAll='+v+';renderLog()">'+l+'</button>').join('');
   const list = changeLog.filter(e=> logAll || e.well===well || e.well===0).slice().reverse();
   if(!list.length){ $('logList').innerHTML = '<div class="card empty">No changes yet. Edits and deletes on the sheet show up here.</div>'; return; }
   $('logList').innerHTML = list.map(e=>{
-    const wn = e.well ? wellNames[e.well-1] : 'All wells';
-    return '<div class="logitem'+(e.action==='edit'?'':' del')+'"><div class="when">'+esc(whenLabel(e.at))+(logAll||!e.well?' · '+esc(wn):'')+'</div>'
+    const wn = e.well ? wellName(e.well) : 'All wells';
+    return '<div class="logitem'+(e.action==='edit'||e.action==='addwell'?'':' del')+'"><div class="when">'+esc(whenLabel(e.at))+(logAll||!e.well?' · '+esc(wn):'')+'</div>'
       + '<div class="what">'+ACTION_TEXT[e.action]+(e.reading?' '+esc(e.reading):'')+'</div>'
       + e.changes.map(([f,o,n])=> e.action==='edit'
           ? '<div class="ch"><b>'+FIELD_LABELS[f]+'</b> <span class="old">'+esc(showVal(f,o))+'</span> &rarr; '+esc(showVal(f,n))+'</div>'
@@ -399,7 +425,8 @@ function renderLog(){
 
 function save(){ localStorage.setItem(KEY, JSON.stringify(rows)); }
 function saveSettings(){ localStorage.setItem(SKEY, JSON.stringify(S)); }
-function saveWells(){ localStorage.setItem(WKEY, JSON.stringify(wellNames)); }
+function saveWells(){ localStorage.setItem(WKEY2, JSON.stringify(W)); }
+saveWells();
 const wellRows = w => rows.filter(r=>r.well===(w||well));
 
 /* ---------- settings ---------- */
@@ -507,13 +534,53 @@ function drawOptions(){
     const k = el.dataset.bool; el.checked = !!S[k];
     el.onchange = ()=>{ S[k] = el.checked; saveSettings(); applySettings(); render(); };
   });
-  $('wellNames').innerHTML = wellNames.map((n,i)=>'<div class="wn"><span>'+(i+1)+'</span><input type="text" maxlength="24" value="'+esc(n)+'" onchange="setWellName('+i+',this.value)"></div>').join('');
+  $('wellNames').innerHTML = W.list.map((w,i)=>'<div class="wn"><span>'+(i+1)+'</span><input type="text" maxlength="24" value="'+esc(w.name)+'" onchange="setWellName('+w.id+',this.value)">'
+      + (W.list.length>1 ? '<button type="button" class="del" onclick="askDeleteWell('+w.id+')">Delete</button>' : '<span></span>') + '</div>').join('')
+    + '<button type="button" class="btn" style="width:100%;margin-top:10px" onclick="addWell()">+ Add well</button>';
 }
 function setAccent(c){ S.accent=c; saveSettings(); applySettings(); drawOptions(); }
 // A color theme brings its own accent; Classic goes back to the original green
 function setPalette(k){ S.palette=k; S.accent = k==='classic' ? DEFAULTS.accent : null; saveSettings(); applySettings(); drawOptions(); }
 function toggleCarry(c,on){ S.carry = S.carry.filter(x=>x!==c); if(on) S.carry.push(c); saveSettings(); resetForm(); }
-function setWellName(i,v){ v=String(v).trim(); wellNames[i] = v || DEFAULT_WELLS[i]; saveWells(); drawWells(); }
+function setWellName(id,v){ const w = W.list.find(x=>x.id===id); if(!w) return; v=String(v).trim(); w.name = v || ('Well '+id); saveWells(); drawWells(); }
+function nextWellName(){ let n = W.list.length+1; while(W.list.some(x=>x.name.toLowerCase()==='well '+n)) n++; return 'Well '+n; }
+function addWell(){
+  $('mTitle').textContent = 'Add a well';
+  $('mBody').innerHTML = '<input id="newName" maxlength="24"><div class="hint" style="margin:8px 0 0">You can rename it later.</div>';
+  $('newName').value = nextWellName();
+  setOk('Add well', false, ()=>{
+    const v = $('newName').value.trim() || nextWellName();
+    const id = W.next++; W.list.push({id, name:v}); saveWells(); closeModal();
+    addLog('addwell', id, v, []);
+    pickWell(id); if($('options').classList.contains('on')) drawOptions();
+    toast('Added '+v);
+  });
+  $('modal').classList.add('on'); $('newName').focus(); $('newName').select();
+}
+// Deleting a well takes two steps: a warning, then typing the well's name
+function askDeleteWell(id){
+  if(W.list.length<=1){ toast('You need at least one well'); return; }
+  const name = wellName(id), n = wellRows(id).length;
+  confirmBox('Delete '+name+'?', (n ? 'This also deletes its '+n+' reading'+(n>1?'s':'')+'. Back up first if you might need them.' : 'It has no readings.')+' This can\'t be undone.', 'Continue', true, ()=>{
+    $('mTitle').textContent = 'Are you sure?';
+    $('mBody').innerHTML = '<div>Type <b>'+esc(name)+'</b> to delete this well'+(n?' and its '+n+' reading'+(n>1?'s':''):'')+'.</div><input id="confirmWell" style="margin-top:10px" autocomplete="off" spellcheck="false">';
+    setOk('Delete well', true, ()=>{
+      if($('confirmWell').value.trim().toLowerCase() !== name.trim().toLowerCase()){ toast('Type '+name+' exactly to delete it'); return; }
+      deleteWell(id); closeModal();
+    });
+    $('confirmWell').focus();
+  });
+}
+function deleteWell(id){
+  const name = wellName(id), n = wellRows(id).length;
+  addLog('deletewell', id, name+(n ? ' and its '+n+' reading'+(n>1?'s':'') : ''), []);
+  rows = rows.filter(r=>r.well!==id); save();
+  W.gone[id] = name; W.list = W.list.filter(x=>x.id!==id); saveWells();
+  delete drafts[id];
+  if(well===id){ well = W.list[0].id; localStorage.setItem(CURKEY, well); }
+  selected = null; drawWells(); resetForm(); render(); drawOptions();
+  toast('Deleted '+name);
+}
 function resetSettings(){
   confirmBox('Reset settings?','Colors, sizes and formats go back to default. Your readings and well names stay.','Reset',false,()=>{
     S = Object.assign({}, DEFAULTS); saveSettings(); applySettings(); drawOptions(); resetForm(); render(); closeModal(); toast('Settings reset');
@@ -523,9 +590,11 @@ function resetSettings(){
 /* ---------- wells ---------- */
 function drawWells(){
   ['wellsEntry','wellsSheet','wellsGraph'].forEach(id=>{
-    $(id).innerHTML = wellNames.map((n,i)=>'<button type="button" class="'+(i+1===well?'on':'')+'" onclick="pickWell('+(i+1)+')">'+esc(n)+'</button>').join('');
+    $(id).innerHTML = W.list.map(w=>'<button type="button" class="'+(w.id===well?'on':'')+'" onclick="pickWell('+w.id+')">'+esc(w.name)+'</button>').join('')
+      + '<button type="button" class="add" onclick="addWell()" aria-label="Add well">+</button>';
+    const box = $(id), on = box.querySelector('.on'); if(on) box.scrollLeft = on.offsetLeft - box.offsetLeft - box.clientWidth/2 + on.offsetWidth/2;
   });
-  $('wellName').textContent = wellNames[well-1];
+  $('wellName').textContent = wellName(well);
 }
 // Each well keeps its own unsaved entry boxes, so typing on one well never shows up on another
 const drafts = {};
@@ -544,10 +613,10 @@ function pickWell(w){
   previewRate(); render(); if($('log').classList.contains('on')) renderLog(); if($('graph').classList.contains('on')) drawGraph();
 }
 function renameWell(){
-  $('mTitle').textContent = 'Rename '+wellNames[well-1];
+  $('mTitle').textContent = 'Rename '+wellName(well);
   $('mBody').innerHTML = '<input id="newName" maxlength="24">';
-  $('newName').value = wellNames[well-1];
-  setOk('Save', false, ()=>{ setWellName(well-1, $('newName').value); closeModal(); });
+  $('newName').value = wellName(well);
+  setOk('Save', false, ()=>{ setWellName(well, $('newName').value); closeModal(); });
   $('modal').classList.add('on'); $('newName').focus();
 }
 
@@ -667,7 +736,7 @@ function submitEntry(e, force){
     addLog('edit', well, readingLabel(old), changes);
     rows = rows.map(r=> r.id===editId ? rec : r); toast('Row updated. Logged '+changes.length+' change'+(changes.length>1?'s':''));
   }
-  else { rows.push(rec); localStorage.setItem(LTKEY, JSON.stringify({date, time})); toast('Submitted to '+wellNames[well-1]); }
+  else { rows.push(rec); localStorage.setItem(LTKEY, JSON.stringify({date, time})); toast('Submitted to '+wellName(well)); }
   save(); selected=null; render(); resetForm();
 }
 function resetForm(){
@@ -684,7 +753,7 @@ function render(){
   const nums = new Map(list.map((r,i)=>[r.id,i+1]));
   const shown = S.newestFirst ? list.slice().reverse() : list;
   let h = '<thead><tr><th class="rn">#</th><th>DATE</th><th>TIME</th><th>CHK</th><th>WHT</th><th>INT</th><th>STATIC</th><th>SPT</th><th>ACCUM</th><th class="gas">GAS RATE<br>MCF/D</th><th>WATER</th><th>COMMENT</th></tr></thead><tbody>';
-  if(!list.length) h += '<tr><td colspan="12" class="empty">No readings for '+esc(wellNames[well-1])+' yet. Submit one on the ENTRY tab.</td></tr>';
+  if(!list.length) h += '<tr><td colspan="12" class="empty">No readings for '+esc(wellName(well))+' yet. Submit one on the ENTRY tab.</td></tr>';
   shown.forEach(r=>{
     const g = rates[r.id];
     h += '<tr'+(r.id===selected?' class="sel"':'')+' onclick="pick('+r.id+')"><td class="rn">'+nums.get(r.id)+'</td>'
@@ -715,7 +784,7 @@ function askDelete(){
   });
 }
 function askClear(){
-  confirmBox('Delete ALL readings?','Every reading for all 5 wells is removed from this phone. Back up first if you might need them. Type DELETE to confirm.','Delete all',true,()=>{
+  confirmBox('Delete ALL readings?','Every reading for every well is removed from this phone. Back up first if you might need them. Type DELETE to confirm.','Delete all',true,()=>{
     if($('confirmText').value.trim().toUpperCase()!=='DELETE'){ toast('Type DELETE to confirm'); return; }
     addLog('clear', 0, rows.length+' readings', []);
     rows=[]; selected=null; save(); render(); resetForm(); closeModal(); toast('All readings deleted');
@@ -816,7 +885,7 @@ function logSheetXml(){
   x += '<row r="1" ht="22" customHeight="1">'+head.map((h,i)=>xcell(1,i,h,1)).join('')+'</row>';
   let r = 2;
   changeLog.forEach(e=>{
-    const base = [whenLabel(e.at), e.well ? wellNames[e.well-1] : 'All wells', e.reading||'', ACTION_TEXT[e.action]];
+    const base = [whenLabel(e.at), e.well ? wellName(e.well) : 'All wells', e.reading||'', ACTION_TEXT[e.action]];
     const lines = e.changes.length ? e.changes : [null];
     lines.forEach(c=>{
       const vals = base.concat(c ? [FIELD_LABELS[c[0]], showVal(c[0],c[1]), e.action==='edit' ? showVal(c[0],c[2]) : ''] : ['','','']);
@@ -827,7 +896,7 @@ function logSheetXml(){
 }
 function buildXlsx(wells, withLog){
   const names = [];
-  wells.forEach(w=>{ let n = wellNames[w-1].replace(/[\\\/\?\*\[\]:']/g,' ').slice(0,31).trim() || ('Well '+w); while(names.includes(n) || n.toLowerCase()==='change log') n = n.slice(0,28)+' '+w; names.push(n); });
+  wells.forEach(w=>{ let n = wellName(w).replace(/[\\\/\?\*\[\]:']/g,' ').slice(0,31).trim() || ('Well '+w); while(names.includes(n) || n.toLowerCase()==='change log') n = n.slice(0,28)+' '+w; names.push(n); });
   const sheets = wells.map((w,i)=>({name:names[i], xml:()=>sheetXml(w)}));
   if(withLog && changeLog.length) sheets.push({name:'Change Log', xml:logSheetXml});
   const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -860,8 +929,8 @@ function buildXlsx(wells, withLog){
   return zip(files);
 }
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const hasRows = ()=> [1,2,3,4,5].some(w=>wellRows(w).length);
-const allWellsXlsx = ()=> buildXlsx([1,2,3,4,5].filter(w=>wellRows(w).length), true);
+const hasRows = ()=> wellIds().some(w=>wellRows(w).length);
+const allWellsXlsx = ()=> buildXlsx(wellIds().filter(w=>wellRows(w).length), true);
 function cleanName(v){ return String(v).replace(/\.xlsx$/i,'').replace(/[\\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80); }
 function fileNameFrom(base){ return cleanName(base) + (S.fileDate ? ' '+stampName() : '') + '.xlsx'; }
 // Ask for the Excel file name before making a new file
@@ -882,7 +951,7 @@ function exportXlsx(all){
     return;
   }
   if(!wellRows().length){ toast('Nothing to export yet'); return; }
-  askName(cleanName(S.fileName+' - '+wellNames[well-1]), base=>saveBytes(fileNameFrom(base), buildXlsx([well]), XLSX_MIME));
+  askName(cleanName(S.fileName+' - '+wellName(well)), base=>saveBytes(fileNameFrom(base), buildXlsx([well]), XLSX_MIME));
 }
 function writeAllWells(name){
   {
@@ -934,7 +1003,7 @@ function showLinked(){
   $('linkedInfo').textContent = n ? 'Linked file: '+n : 'No linked file yet. The first update makes a new one in Downloads.';
 }
 function backup(){
-  const data = JSON.stringify({app:'production-logger', version:1, saved:new Date().toISOString(), rows, wellNames, settings:S, changeLog}, null, 1);
+  const data = JSON.stringify({app:'production-logger', version:1, saved:new Date().toISOString(), rows, wells:W, wellNames:W.list.map(x=>x.name), settings:S, changeLog}, null, 1);
   saveBytes('Flowback_Logbook_backup_'+stampName()+'.json', new TextEncoder().encode(data), 'application/json');
 }
 function restore(input){
@@ -947,7 +1016,12 @@ function restore(input){
       rows = d.rows; rows.forEach(r=>{ if(!r.well) r.well=1; });
       if(Array.isArray(d.changeLog)) changeLog = d.changeLog;
       addLog('restore', 0, 'saved '+String(d.saved||'').slice(0,10), []);
-      if(Array.isArray(d.wellNames)&&d.wellNames.length===5) wellNames=d.wellNames;
+      if(d.wells && Array.isArray(d.wells.list) && d.wells.list.length) W = d.wells;
+      else { const list = migrateWells(d.wellNames, rows); W = {list, gone:{}, next:Math.max(...list.map(x=>x.id))+1}; }
+      W.gone = W.gone || {};
+      rows.forEach(r=>{ if(!W.list.some(x=>x.id===r.well)) W.list.push({id:r.well, name:'Well '+r.well}); });
+      W.next = Math.max(W.next||1, ...W.list.map(x=>x.id+1));
+      if(!wellIds().includes(well)){ well = W.list[0].id; localStorage.setItem(CURKEY, well); }
       if(d.settings) S = Object.assign({}, DEFAULTS, d.settings);
       save(); saveWells(); saveSettings(); applySettings(); drawWells(); drawOptions(); resetForm(); render(); closeModal();
       toast('Backup restored');
@@ -996,7 +1070,7 @@ function drawGraph(){
   if(!on.length || !has){
     svg.setAttribute('viewBox','0 0 '+W+' '+H);
     svg.innerHTML = '<foreignObject x="0" y="0" width="'+W+'" height="'+H+'"><div xmlns="http://www.w3.org/1999/xhtml" class="gempty">'
-      + (!on.length ? 'Tap a reading above to graph it.' : !all.length ? 'No readings for '+esc(wellNames[well-1])+' yet.' : 'No values to graph for this choice yet.') + '</div></foreignObject>';
+      + (!on.length ? 'Tap a reading above to graph it.' : !all.length ? 'No readings for '+esc(wellName(well))+' yet.' : 'No values to graph for this choice yet.') + '</div></foreignObject>';
     gData = null; return;
   }
   const axes = groups.map(g=>{
@@ -1068,7 +1142,7 @@ function setGraphMode(m){ S.graphMode = m; if(m==='single' && S.graph.length>1) 
 }
 
 /* ---------- updates ---------- */
-const APP_VERSION = '2.4', APP_CODE = 15; // keep in step with AndroidManifest versionName/versionCode
+const APP_VERSION = '2.5', APP_CODE = 16; // keep in step with AndroidManifest versionName/versionCode
 const UPDATE_SITE = 'https://johnsonsaisolutions.github.io/flowback-logbook/';
 $('verNum').textContent = $('verNum2').textContent = APP_VERSION;
 // Called from the Android side while the update downloads and when it finishes

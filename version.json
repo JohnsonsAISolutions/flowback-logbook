@@ -1,6 +1,6 @@
 {
-  "version": "2.4",
-  "code": 15,
+  "version": "2.5",
+  "code": 16,
   "apk": "FlowbackLogbook.apk",
-  "notes": "New app icon: the trailer-mounted separator in the green drop."
+  "notes": "Wells: start with one and add as many as you need with the + button. Deleting a well asks twice."
 }
