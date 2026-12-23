@@ -1,5 +1,5 @@
 // Flowback Logbook offline cache. Change VERSION on every release so phones pick up the new page.
-const VERSION = 'flowback-2.7.0';
+const VERSION = 'flowback-2.8.0';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {

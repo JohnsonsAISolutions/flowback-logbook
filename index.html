@@ -341,6 +341,7 @@
 
     <h3>Readings</h3>
     <div class="card">
+      <div class="orow stack"><div class="lbl">Reading names</div><div class="sub">Rename any reading, or add your own. Saved readings keep their values.</div><div id="fieldList"></div></div>
       <div class="orow stack"><div class="lbl">Entry line order</div><div class="sub">Use the arrows to move a line up or down on the ENTRY tab. TIME stays at the top.</div><div class="olist" id="entryOrderList"></div></div>
       <div class="orow stack"><div class="lbl">Sheet and Excel column order</div><div class="sub">DATE and TIME stay first.</div><div class="olist" id="sheetOrderList"></div></div>
       <div class="orow stack"><div class="lbl">Carry over from last reading</div><div class="sub">These boxes fill in from the well's last reading so you only change what moved.</div><div class="chips" id="carry"></div></div>
@@ -416,7 +417,85 @@ function normOrder(saved, def){
   def.forEach((k,i)=>{ if(!out.includes(k)){ const prev = def.slice(0,i).reverse().find(x=>out.includes(x)); out.splice(prev ? out.indexOf(prev)+1 : 0, 0, k); } });
   return out;
 }
-function normOrders(){ S.entryOrder = normOrder(S.entryOrder, DEFAULTS.entryOrder); S.sheetOrder = normOrder(S.sheetOrder, DEFAULTS.sheetOrder); }
+function normOrders(){
+  const ck = FL.custom.map(c=>c.key), withCustom = d => { const i = d.indexOf('note'); return d.slice(0,i).concat(ck, d.slice(i)); }; // your own readings go just before COMMENT
+  S.entryOrder = normOrder(S.entryOrder, withCustom(DEFAULTS.entryOrder)); S.sheetOrder = normOrder(S.sheetOrder, withCustom(DEFAULTS.sheetOrder)); }
+
+/* ---------- reading names: rename built-in lines, add your own ---------- */
+const FKEY = 'prodlog.fields.v1';
+const DEFAULT_LABELS = Object.assign({}, ORDER_LABELS);
+const BUILTIN = Object.keys(DEFAULT_LABELS);
+let FL = (f=>f && typeof f==='object' ? Object.assign({labels:{}, custom:[], next:1}, f) : {labels:{}, custom:[], next:1})(readJSON(FKEY));
+function saveFields(){ localStorage.setItem(FKEY, JSON.stringify(FL)); }
+const labelOf = k => ORDER_LABELS[k] || k.toUpperCase();
+// Push names and custom lines everywhere the app lists readings
+function applyFields(){
+  const ck = FL.custom.map(c=>c.key);
+  BUILTIN.forEach(k=>{ ORDER_LABELS[k] = FL.labels[k] || DEFAULT_LABELS[k]; });
+  FL.custom.forEach(c=>{ ORDER_LABELS[c.key] = c.label; });
+  Object.keys(ORDER_LABELS).forEach(k=>{ if(!BUILTIN.includes(k) && !ck.includes(k)) delete ORDER_LABELS[k]; });
+  Object.keys(ORDER_LABELS).forEach(k=>{ if(k!=='gas' && k!=='note') LABELS[k] = ORDER_LABELS[k]; });
+  if(typeof FIELD_LABELS!=='undefined') Object.assign(FIELD_LABELS, ORDER_LABELS);
+  // COLS and FORM hold every stored line; custom ones go on the end
+  for(let i=COLS.length-1;i>=0;i--) if(COLS[i].startsWith('x') && !ck.includes(COLS[i])) COLS.splice(i,1);
+  for(let i=FORM.length-1;i>=0;i--) if(FORM[i].startsWith('x') && !ck.includes(FORM[i])) FORM.splice(i,1);
+  ck.forEach(k=>{ if(!COLS.includes(k)) COLS.push(k); if(!FORM.includes(k)) FORM.push(k); });
+  // entry lines
+  const f = $('f'), anchor = $('preview');
+  f.querySelectorAll('.field[data-k^="x"]').forEach(el=>{ if(!ck.includes(el.dataset.k)) el.remove(); });
+  FL.custom.forEach(c=>{
+    let el = f.querySelector('.field[data-k="'+c.key+'"]');
+    if(!el){ el = document.createElement('div'); el.className = 'field'; el.dataset.k = c.key;
+      el.innerHTML = '<label for="'+c.key+'"></label><input id="'+c.key+'">'; f.insertBefore(el, anchor); }
+    el.querySelector('input').setAttribute('inputmode', c.type==='text' ? 'text' : 'decimal');
+  });
+  Object.keys(ORDER_LABELS).forEach(k=>{ const l = f.querySelector('.field[data-k="'+k+'"] label'); if(l) l.textContent = ORDER_LABELS[k]; });
+  S.carry = (S.carry||[]).filter(k=>COLS.includes(k));
+}
+function drawFieldList(){
+  $('fieldList').innerHTML = Object.keys(ORDER_LABELS).map(k=>{
+    const custom = !BUILTIN.includes(k);
+    return '<div class="wn"><span>'+(custom?'+':'')+'</span><input type="text" maxlength="20" value="'+esc(ORDER_LABELS[k])+'" placeholder="'+esc(DEFAULT_LABELS[k]||'')+'" onchange="renameField(\''+k+'\',this)">'
+      + (custom ? '<button type="button" class="del" onclick="askDeleteField(\''+k+'\')">Delete</button>' : (FL.labels[k] ? '<button type="button" class="del" style="background:var(--head);color:var(--ink)" onclick="renameField(\''+k+'\',null)">Reset</button>' : '<span></span>'))
+      + '</div>';
+  }).join('') + '<button type="button" class="btn" style="width:100%;margin-top:10px" onclick="addField()">+ Add reading</button>';
+}
+function nameTaken(v, except){ const t = v.trim().toUpperCase(); return ['DATE','TIME','WELL','TIME24'].includes(t) || Object.keys(ORDER_LABELS).some(k=>k!==except && ORDER_LABELS[k].trim().toUpperCase()===t); }
+function fieldsChanged(){ saveFields(); applyFields(); normOrders(); applyEntryOrder(); drawOptions(); fillCarry(); render(); }
+function renameField(k, input){
+  let v = input ? input.value.trim().replace(/[{}]/g,'') : '';
+  if(input && !v){ toast('A reading needs a name'); input.value = ORDER_LABELS[k]; return; }
+  if(v && nameTaken(v, k)){ toast('Another reading is already called '+v); input.value = ORDER_LABELS[k]; return; }
+  const custom = FL.custom.find(c=>c.key===k);
+  if(custom) custom.label = v;
+  else if(!v || v===DEFAULT_LABELS[k]) delete FL.labels[k];
+  else FL.labels[k] = v;
+  fieldsChanged(); toast(v ? 'Renamed to '+v : 'Name reset to '+DEFAULT_LABELS[k]);
+}
+function addField(){
+  $('mTitle').textContent = 'Add a reading';
+  $('mBody').innerHTML = '<input id="newField" maxlength="20" placeholder="e.g. SAND">'
+    + '<div class="seg" id="newFieldType" style="margin-top:10px"><button type="button" class="on" data-v="num">Number</button><button type="button" data-v="text">Text</button></div>'
+    + '<div class="hint" style="margin:8px 0 0">It shows up on ENTRY, the sheet, Excel and the change log. In text formats, type its name in braces, like {SAND}.</div>';
+  $('newFieldType').querySelectorAll('button').forEach(b=> b.onclick = ()=>{ $('newFieldType').querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b)); });
+  setOk('Add reading', false, ()=>{
+    const v = $('newField').value.trim().replace(/[{}]/g,'');
+    if(!v){ toast('Type a name'); return; }
+    if(nameTaken(v)){ toast('Another reading is already called '+v); return; }
+    const type = $('newFieldType').querySelector('.on').dataset.v;
+    const key = 'x'+(FL.next++); FL.custom.push({key, label:v, type});
+    closeModal(); fieldsChanged(); toast('Added '+v+' to ENTRY');
+  });
+  $('modal').classList.add('on'); $('newField').focus();
+}
+function askDeleteField(k){
+  const c = FL.custom.find(x=>x.key===k); if(!c) return;
+  const n = rows.filter(r=>r[k]!=null && String(r[k]).trim()!=='').length;
+  confirmBox('Remove '+c.label+'?', 'The line comes off ENTRY, the sheet and Excel.'+(n ? ' '+n+' saved reading'+(n>1?'s have':' has')+' a '+c.label+' value. Those values are kept in your data and backups but no longer shown.' : ''), 'Remove', true, ()=>{
+    FL.custom = FL.custom.filter(x=>x.key!==k); S.entryOrder = S.entryOrder.filter(x=>x!==k); S.sheetOrder = S.sheetOrder.filter(x=>x!==k); saveSettings();
+    closeModal(); fieldsChanged(); toast('Removed '+c.label);
+  });
+}
 function applyEntryOrder(){
   const f = $('f'), anchor = $('preview');
   S.entryOrder.forEach(k=>{ const el = f.querySelector('.field[data-k="'+k+'"]'); if(el) f.insertBefore(el, anchor); });
@@ -491,8 +570,8 @@ function renderLog(){
     return '<div class="logitem'+(e.action==='edit'||e.action==='addwell'?'':' del')+'"><div class="when">'+esc(whenLabel(e.at))+(logAll||!e.well?' · '+esc(wn):'')+'</div>'
       + '<div class="what">'+ACTION_TEXT[e.action]+(e.reading?' '+esc(e.reading):'')+'</div>'
       + e.changes.map(([f,o,n])=> e.action==='edit'
-          ? '<div class="ch"><b>'+FIELD_LABELS[f]+'</b> <span class="old">'+esc(showVal(f,o))+'</span> &rarr; '+esc(showVal(f,n))+'</div>'
-          : '<div class="ch"><b>'+FIELD_LABELS[f]+'</b> '+esc(showVal(f,o))+'</div>').join('')
+          ? '<div class="ch"><b>'+esc(FIELD_LABELS[f]||String(f).toUpperCase())+'</b> <span class="old">'+esc(showVal(f,o))+'</span> &rarr; '+esc(showVal(f,n))+'</div>'
+          : '<div class="ch"><b>'+esc(FIELD_LABELS[f]||String(f).toUpperCase())+'</b> '+esc(showVal(f,o))+'</div>').join('')
       + '</div>';
   }).join('');
 }
@@ -506,7 +585,7 @@ const wellRows = w => rows.filter(r=>r.well===(w||well));
 /* ---------- settings ---------- */
 const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 function applySettings(){
-  normOrders(); applyEntryOrder();
+  applyFields(); normOrders(); applyEntryOrder();
   const root = document.documentElement;
   const sysDark = (window.Android && Android.isNight) ? Android.isNight() : (!!darkMQ && darkMQ.matches);
   const dark = S.theme==='dark' || (S.theme==='system' && sysDark);
@@ -604,7 +683,7 @@ function drawOptions(){
     + (custom ? '<button type="button" class="on" style="background:'+S.accent+'" onclick="openPicker()" aria-label="custom"></button>' : '')
     + '<button type="button" class="wheel" onclick="openPicker()" aria-label="Pick any color"></button>';
   $('accentHex').textContent = 'Current: '+curAccent().toUpperCase()+(S.accent?'':' (theme color)')+'. Tap the rainbow circle for a color wheel or hex code.';
-  drawOrderList('entryOrder'); drawOrderList('sheetOrder');
+  drawFieldList(); drawOrderList('entryOrder'); drawOrderList('sheetOrder');
   $('carry').innerHTML = COLS.filter(c=>c!=='accum').map(c=>'<label><input type="checkbox" '+(S.carry.includes(c)?'checked':'')+' onchange="toggleCarry(\''+c+'\',this.checked)">'+LABELS[c]+'</label>').join('');
   document.querySelectorAll('[data-bool]').forEach(el=>{
     const k = el.dataset.bool; el.checked = !!S[k];
@@ -710,9 +789,16 @@ function time12(t){ if(!t) return ''; let [h,m] = t.split(':').map(Number); cons
 function msgValues(r){
   const list = sorted(r.well), rates = computeRates(list);
   return {TIME:time12(r.time), TIME24:r.time, DATE:fmtDate(r.date), WELL:wellName(r.well), CHK:r.chk, WHT:r.wht, CSG:r.csg, INT:r.int,
-    STATIC:r.static, SPT:r.spt, ACCUM:r.accum, GAS:fmtRate(rates[r.id]), WATER:r.water, COMMENT:r.note};
+    STATIC:r.static, SPT:r.spt, ACCUM:r.accum, GAS:fmtRate(rates[r.id]), WATER:r.water, COMMENT:r.note, ...fieldTokenValues(r, rates)};
 }
-function customTokens(text){ const out=[]; String(text).replace(tokenRe,(m,t)=>{ const k=tkey(t); if(!MSG_KEYS.includes(k) && !out.includes(k)) out.push(k); return m; }); return out; }
+// Each reading's current name works as a token too, e.g. {CHOKE} after renaming CHK, or a custom {SAND}
+function fieldTokenValues(r, rates){
+  const o = {};
+  Object.keys(ORDER_LABELS).forEach(k=>{ const t = tkey(ORDER_LABELS[k]); if(MSG_KEYS.includes(t)) return; o[t] = k==='gas' ? fmtRate(rates[r.id]) : k==='note' ? r.note : r[k]; });
+  return o;
+}
+const knownTokens = ()=> MSG_KEYS.concat(Object.values(ORDER_LABELS).map(tkey));
+function customTokens(text){ const out=[]; String(text).replace(tokenRe,(m,t)=>{ const k=tkey(t); if(!knownTokens().includes(k) && !out.includes(k)) out.push(k); return m; }); return out; }
 function openMsg(id){
   const list = sorted();
   const r = id!=null ? rows.find(x=>x.id===id) : list[list.length-1];
@@ -741,7 +827,7 @@ function buildMsg(){
 function fillMsg(){
   const r = rows.find(x=>x.id===msgRow), f = F.list.find(x=>x.id===msgFmtId) || F.list[0];
   const vals = msgValues(r), extra = msgExtra[r.well] || {};
-  $('msgText').value = f.text.replace(tokenRe, (m,t)=>{ const k = tkey(t); const v = MSG_KEYS.includes(k) ? vals[k] : extra[k]; return v==null ? '' : String(v); });
+  $('msgText').value = f.text.replace(tokenRe, (m,t)=>{ const k = tkey(t); const v = (k in vals) ? vals[k] : extra[k]; return v==null ? '' : String(v); });
 }
 function sendMsg(){
   const t = $('msgText').value;
@@ -769,7 +855,8 @@ function editFmt(id){
   $('fmtName').value = f ? f.name : 'Format '+(F.list.length+1);
   $('fmtText').value = f ? f.text : '{TIME}\n{WELL}\n\nGas (MCFD)- {GAS}\nComments: {COMMENT}';
   $('fmtDefault').checked = f ? F.first===f.id : false;
-  $('fmtTokens').innerHTML = MSG_TOKENS.map(([k,d])=>'<button type="button" title="'+(d||k)+'" onclick="insertToken(\''+k+'\')">'+k+'</button>').join('');
+  const extraTok = Object.keys(ORDER_LABELS).map(k=>tkey(ORDER_LABELS[k])).filter(t=>!MSG_KEYS.includes(t));
+  $('fmtTokens').innerHTML = MSG_TOKENS.map(([k,d])=>[k,d]).concat(extraTok.map(t=>[t])).map(([k,d])=>'<button type="button" title="'+esc(d||k)+'" onclick="insertToken(\''+esc(k).replace(/'/g,"\\'")+'\')">'+esc(k)+'</button>').join('');
   show('fmt');
 }
 function insertToken(k){
@@ -963,7 +1050,7 @@ function render(){
   const nums = new Map(list.map((r,i)=>[r.id,i+1]));
   const shown = S.newestFirst ? list.slice().reverse() : list;
   const SO = S.sheetOrder;
-  const th = k => k==='gas' ? '<th class="gas">GAS RATE<br>MCF/D</th>' : k==='note' ? '<th>COMMENT</th>' : '<th>'+LABELS[k]+'</th>';
+  const th = k => k==='gas' ? '<th class="gas">'+esc(labelOf('gas'))+'<br>MCF/D</th>' : '<th>'+esc(labelOf(k))+'</th>';
   let h = '<thead><tr><th class="rn">#</th><th>DATE</th><th>TIME</th>'+SO.map(th).join('')+'</tr></thead><tbody>';
   if(!list.length) h += '<tr><td colspan="'+(SO.length+3)+'" class="empty">No readings for '+esc(wellName(well))+' yet. Submit one on the ENTRY tab.</td></tr>';
   shown.forEach(r=>{
@@ -1079,7 +1166,7 @@ function decStyle(v){ const m = String(v??'').trim().match(/\.(\d+)$/); return 4
 function sheetXml(w){
   const list = sorted(w), rates = computeRates(list);
   const SO = S.sheetOrder;
-  const head = ['DATE','TIME'].concat(SO.map(k=> k==='gas' ? 'GAS RATE\nMCF/D' : ORDER_LABELS[k]));
+  const head = ['DATE','TIME'].concat(SO.map(k=> k==='gas' ? labelOf('gas')+'\nMCF/D' : labelOf(k)));
   const colW = k => k==='note' ? 40 : k==='gas' ? 12 : 10;
   let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
     + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
@@ -1104,7 +1191,7 @@ function logSheetXml(){
     const base = [whenLabel(e.at), e.well ? wellName(e.well) : 'All wells', e.reading||'', ACTION_TEXT[e.action]];
     const lines = e.changes.length ? e.changes : [null];
     lines.forEach(c=>{
-      const vals = base.concat(c ? [FIELD_LABELS[c[0]], showVal(c[0],c[1]), e.action==='edit' ? showVal(c[0],c[2]) : ''] : ['','','']);
+      const vals = base.concat(c ? [FIELD_LABELS[c[0]]||String(c[0]).toUpperCase(), showVal(c[0],c[1]), e.action==='edit' ? showVal(c[0],c[2]) : ''] : ['','','']);
       x += '<row r="'+r+'">'+vals.map((v,i)=>xcell(r,i,v===''?'':String(v),3)).join('')+'</row>'; r++;
     });
   });
@@ -1219,7 +1306,7 @@ function showLinked(){
   $('linkedInfo').textContent = n ? 'Linked file: '+n : 'No linked file yet. The first update makes a new one in Downloads.';
 }
 function backup(){
-  const data = JSON.stringify({app:'production-logger', version:1, saved:new Date().toISOString(), rows, wells:W, wellNames:W.list.map(x=>x.name), settings:S, changeLog, msgFormats:F, msgExtra}, null, 1);
+  const data = JSON.stringify({app:'production-logger', version:1, saved:new Date().toISOString(), rows, wells:W, wellNames:W.list.map(x=>x.name), settings:S, changeLog, msgFormats:F, msgExtra, fields:FL}, null, 1);
   saveBytes('Flowback_Logbook_backup_'+stampName()+'.json', new TextEncoder().encode(data), 'application/json');
 }
 function restore(input){
@@ -1240,6 +1327,7 @@ function restore(input){
       if(!wellIds().includes(well)){ well = W.list[0].id; localStorage.setItem(CURKEY, well); }
       if(d.settings) S = Object.assign({}, DEFAULTS, d.settings);
       if(d.msgFormats && Array.isArray(d.msgFormats.list) && d.msgFormats.list.length){ F = d.msgFormats; saveFmts(); }
+      if(d.fields && typeof d.fields==='object'){ FL = Object.assign({labels:{}, custom:[], next:1}, d.fields); saveFields(); }
       if(d.msgExtra){ msgExtra = d.msgExtra; localStorage.setItem(MSGXKEY, JSON.stringify(msgExtra)); }
       save(); saveWells(); saveSettings(); applySettings(); drawWells(); drawOptions(); resetForm(); render(); closeModal();
       toast('Backup restored');
@@ -1267,6 +1355,7 @@ function niceTicks(lo, hi, n){
 }
 const fmtTick = (v, step) => step>=1 ? String(Math.round(v)) : v.toFixed(step>=0.1?1:2);
 function drawGraph(){
+  GSER.forEach(x=>{ x[1] = labelOf(x[0]); });
   if(!Array.isArray(S.graph)) S.graph = ['gas'];
   $('gMode').innerHTML = [['overlay','Overlay'],['single','One at a time']].map(([v,l])=>'<button type="button" class="'+(S.graphMode===v?'on':'')+'" onclick="setGraphMode(\''+v+'\')">'+l+'</button>').join('');
   $('gRange').innerHTML = GRANGES.map(([v,l])=>'<button type="button" class="'+(S.graphRange===v?'on':'')+'" onclick="S.graphRange=\''+v+'\';saveSettings();drawGraph()">'+l+'</button>').join('');
@@ -1360,7 +1449,7 @@ function setGraphMode(m){ S.graphMode = m; if(m==='single' && S.graph.length>1) 
 }
 
 /* ---------- updates ---------- */
-const APP_VERSION = '2.7', APP_CODE = 18; // keep in step with AndroidManifest versionName/versionCode
+const APP_VERSION = '2.8', APP_CODE = 19; // keep in step with AndroidManifest versionName/versionCode
 const UPDATE_SITE = 'https://johnsonsaisolutions.github.io/flowback-logbook/';
 $('verNum').textContent = $('verNum2').textContent = APP_VERSION;
 // Called from the Android side while the update downloads and when it finishes

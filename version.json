@@ -1,6 +1,6 @@
 {
-  "version": "2.7",
-  "code": 18,
+  "version": "2.8",
+  "code": 19,
   "apk": "FlowbackLogbook.apk",
-  "notes": "Text a reading: fills your report format and opens the share menu. Make your own formats in OPTIONS."
+  "notes": "Rename any reading and add your own reading lines in OPTIONS > Readings."
 }
